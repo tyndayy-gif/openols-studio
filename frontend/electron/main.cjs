@@ -71,20 +71,58 @@ async function ensureBackendStarted() {
     activeBackendPort = await findEphemeralFreePort();
   }
 
-  const backendDir = path.resolve(__dirname, '..', '..', 'backend');
-  const venvPythonWin = path.join(backendDir, '.venv', 'Scripts', 'python.exe');
-  const pythonExe = fs.existsSync(venvPythonWin) ? venvPythonWin : 'python';
-
-  backendProcess = spawn(
-    pythonExe,
-    ['-m', 'uvicorn', 'openols.main:app', '--host', '127.0.0.1', '--port', String(activeBackendPort)],
-    {
-      cwd: backendDir,
-      env: { ...process.env, PYTHONPATH: backendDir },
-      stdio: 'ignore',
-      windowsHide: true,
-    }
+  const packagedBackendExe = path.join(
+    process.resourcesPath || '',
+    'backend',
+    'openols_backend',
+    'openols_backend.exe'
   );
+  const localBuiltBackendExe = path.resolve(
+    __dirname,
+    '..',
+    '..',
+    'backend',
+    'dist',
+    'openols_backend',
+    'openols_backend.exe'
+  );
+
+  if (fs.existsSync(packagedBackendExe)) {
+    backendProcess = spawn(
+      packagedBackendExe,
+      ['--host', '127.0.0.1', '--port', String(activeBackendPort)],
+      {
+        cwd: path.dirname(packagedBackendExe),
+        stdio: 'ignore',
+        windowsHide: true,
+      }
+    );
+  } else if (fs.existsSync(localBuiltBackendExe)) {
+    backendProcess = spawn(
+      localBuiltBackendExe,
+      ['--host', '127.0.0.1', '--port', String(activeBackendPort)],
+      {
+        cwd: path.dirname(localBuiltBackendExe),
+        stdio: 'ignore',
+        windowsHide: true,
+      }
+    );
+  } else {
+    const backendDir = path.resolve(__dirname, '..', '..', 'backend');
+    const venvPythonWin = path.join(backendDir, '.venv', 'Scripts', 'python.exe');
+    const pythonExe = fs.existsSync(venvPythonWin) ? venvPythonWin : 'python';
+
+    backendProcess = spawn(
+      pythonExe,
+      ['-m', 'uvicorn', 'openols.main:app', '--host', '127.0.0.1', '--port', String(activeBackendPort)],
+      {
+        cwd: backendDir,
+        env: { ...process.env, PYTHONPATH: backendDir },
+        stdio: 'ignore',
+        windowsHide: true,
+      }
+    );
+  }
 
   for (let attempt = 0; attempt < 50; attempt++) {
     if (await checkOpenOlsReady(activeBackendPort)) {

@@ -6,6 +6,7 @@ import base64
 import csv
 import io
 import json
+import sys
 import uuid
 from pathlib import Path
 from typing import Literal, Optional
@@ -69,7 +70,10 @@ from .pro_tools import (
     translate_maps_de_to_ru,
 )
 
-WORKSPACE_DIR = Path(__file__).resolve().parent.parent / "workspace_data"
+if getattr(sys, "frozen", False):
+    WORKSPACE_DIR = Path(sys.executable).resolve().parent / "workspace_data"
+else:
+    WORKSPACE_DIR = Path(__file__).resolve().parent.parent / "workspace_data"
 SAMPLES_DIR = WORKSPACE_DIR / "samples"
 store = ProjectStore(WORKSPACE_DIR / "projects")
 

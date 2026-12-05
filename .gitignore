@@ -1,0 +1,23 @@
+# Python & PyInstaller
+__pycache__/
+*.py[cod]
+.pytest_cache/
+backend/.venv/
+backend/build/
+backend/dist/
+backend/*.spec
+backend/workspace_data/
+workspace_data/
+
+# Node & Vite / Electron build artifacts
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+
+# Standalone packaged EXE output & local tools
+release/
+OpenOLS_Studio.exe
+*.zip
+.repowise/
+.playwright-mcp/
+
