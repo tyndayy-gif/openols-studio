@@ -17,10 +17,25 @@ type CellViewMode = 'phys' | 'raw' | 'delta' | 'percent';
 
 function cellHeatBg(norm: number, isModified: boolean): string {
   const t = Math.max(0, Math.min(1, norm));
-  const r = Math.round(25 + t * 195);
-  const g = Math.round(55 + (1 - Math.abs(t - 0.5) * 1.6) * 115);
-  const b = Math.round(165 * (1 - t) + 35);
-  const alpha = isModified ? 0.44 : 0.22;
+  // WinOLS-style zone colors: blue (low) -> green (mid) -> amber/red (high)
+  let r: number, g: number, b: number;
+  if (t < 0.33) {
+    const u = t / 0.33;
+    r = Math.round(20 + u * 40);
+    g = Math.round(40 + u * 60);
+    b = Math.round(140 + u * 80);
+  } else if (t < 0.66) {
+    const u = (t - 0.33) / 0.33;
+    r = Math.round(60 + u * 80);
+    g = Math.round(100 + u * 80);
+    b = Math.round(220 - u * 180);
+  } else {
+    const u = (t - 0.66) / 0.34;
+    r = Math.round(140 + u * 115);
+    g = Math.round(180 - u * 130);
+    b = Math.round(40 - u * 30);
+  }
+  const alpha = isModified ? 0.5 : 0.28;
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
@@ -361,11 +376,14 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
 
                       const norm = (physVal - stats.min) / (stats.max - stats.min);
 
+                      const bgColor = cellHeatBg(norm, isMod);
+                      const modOverlay = isMod ? `linear-gradient(135deg, rgba(251, 191, 36, 0.35) 0%, rgba(245, 158, 11, 0.15) 100%)` : 'none';
+
                       return (
                         <td
                           key={ci}
                           className={`calib-cell ${inSel ? 'sel' : ''} ${isMod ? 'modified' : ''}`}
-                          style={{ backgroundColor: cellHeatBg(norm, isMod) }}
+                          style={{ backgroundColor: bgColor, backgroundImage: modOverlay }}
                           title={`ORI: ${payload.ori_phys_matrix[ri][ci].toFixed(prec)} | MOD: ${physVal.toFixed(prec)} | Δ: ${deltaVal.toFixed(prec)} (${pctVal.toFixed(1)}%)`}
                           onMouseDown={() => {
                             setSelAnchor([ri, ci]);
@@ -402,6 +420,18 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
                 ))}
               </tbody>
             </table>
+            <div className="color-scale-legend">
+              <div className="color-scale-bar"></div>
+              <div className="color-scale-labels">
+                <span className="color-scale-label">{stats.min.toFixed(prec)}</span>
+                <span className="color-scale-label">{(stats.min + (stats.max - stats.min) / 2).toFixed(prec)}</span>
+                <span className="color-scale-label">{stats.max.toFixed(prec)}</span>
+              </div>
+              <span className="color-scale-key">
+                <span className="color-scale-dot" style={{ background: '#fbbf24' }}></span>
+                изменено
+              </span>
+            </div>
           </div>
         </div>
 

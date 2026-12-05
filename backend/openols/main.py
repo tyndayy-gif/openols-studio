@@ -31,6 +31,12 @@ from .binary_io import (
     write_raw_matrix_to_buffer,
 )
 from .checksums import fix_all_checksums, verify_all_checksums
+from .checksum_presets import (
+    ChecksumPreset,
+    get_all_presets,
+    get_preset_by_id,
+    preset_to_custom_range,
+)
 from .definitions import export_mappack_json, export_xdf, import_definitions_from_bytes
 from .demo_generator import build_demo_edc15_bundle
 from .map_scanner import scan_firmware_maps
@@ -1120,5 +1126,115 @@ def transfer_mappack_from_donor(project_id: str, req: TransferMappackRequest) ->
         "transferred_maps": added,
         "total_maps": len(target.maps),
     }
+
+
+# ---------------------------------------------------------------------------
+# Map Statistics & CSV Export
+# ---------------------------------------------------------------------------
+
+@app.get("/api/projects/{project_id}/maps/{map_id}/stats")
+def get_map_stats(project_id: str, map_id: str) -> dict[str, object]:
+    proj = _require_project(project_id)
+    m = _find_map(proj, map_id)
+    payload = build_map_payload(bytes(proj.active_buffer), proj.ori_buffer, m)
+    phys_flat = [v for row in payload.phys_matrix for v in row]
+    if not phys_flat:
+        raise HTTPException(status_code=404, detail="Map has no data")
+    arr = np.array(phys_flat, dtype=np.float64)
+    p25 = float(np.percentile(arr, 25))
+    p50 = float(np.percentile(arr, 50))
+    p75 = float(np.percentile(arr, 75))
+    p90 = float(np.percentile(arr, 90))
+    result = {
+        "map_id": m.id,
+        "map_name": m.name,
+        "rows": m.rows,
+        "cols": m.cols,
+        "count": int(len(phys_flat)),
+        "min": float(arr.min()),
+        "max": float(arr.max()),
+        "mean": float(arr.mean()),
+        "std": float(arr.std()),
+        "percentiles": {"p25": p25, "p50": p50, "p75": p75, "p90": p90},
+        "data_type": m.data_type,
+        "byte_order": m.byte_order,
+        "unit": m.unit,
+    }
+    return result
+
+
+@app.get("/api/projects/{project_id}/maps/{map_id}/export")
+def export_map_csv(
+    project_id: str,
+    map_id: str,
+    mode: Literal["phys", "raw"] = Query("phys"),
+) -> Response:
+    proj = _require_project(project_id)
+    m = _find_map(proj, map_id)
+    payload = build_map_payload(bytes(proj.active_buffer), proj.ori_buffer, m)
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+
+    # Header: "Y" column + X axis values
+    x_header = [""] + [f"{x:.4f}" for x in payload.x_values]
+    writer.writerow(x_header)
+
+    # Data rows: Y axis value + cell values
+    for i in range(m.rows):
+        y_val = payload.y_values[i] if i < len(payload.y_values) else i
+        if mode == "phys":
+            row_vals = [f"{payload.phys_matrix[i][j]:.4f}" if j < len(payload.phys_matrix[i]) else "" for j in range(m.cols)]
+        else:
+            row_vals = [f"{int(payload.raw_matrix[i][j])}" if j < len(payload.raw_matrix[i]) else "" for j in range(m.cols)]
+        writer.writerow([f"{y_val:.4f}"] + row_vals)
+
+    csv_content = buf.getvalue().encode("utf-8-sig")
+    return Response(
+        content=csv_content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{m.name}.csv"'},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Checksum Preset Library
+# ---------------------------------------------------------------------------
+
+@app.get("/api/checksum-presets", response_model=list[ChecksumPreset])
+def list_checksum_presets() -> list[ChecksumPreset]:
+    return get_all_presets()
+
+
+@app.post("/api/projects/{project_id}/checksums/preset")
+def apply_checksum_preset(
+    project_id: str,
+    preset_id: str = Form(...),
+) -> dict[str, object]:
+    proj = _require_project(project_id)
+    preset = get_preset_by_id(preset_id)
+    if preset is None:
+        raise HTTPException(status_code=404, detail=f"Preset '{preset_id}' не найден.")
+
+    # Validate addresses against active buffer size
+    buf_size = len(proj.active_buffer)
+    if not (0 <= preset.start_address < buf_size and 0 <= preset.end_address <= buf_size and 0 <= preset.checksum_address < buf_size):
+        raise HTTPException(status_code=400, detail="Адреса пресета выходят за пределы активного буфера.")
+
+    cfg = preset_to_custom_range(preset)
+    proj.custom_checksums.append(cfg)
+    proj.save_metadata()
+    res = verify_all_checksums(bytes(proj.active_buffer), proj.ori_buffer, proj.custom_checksums)
+    applied = {
+        "preset_id": preset.id,
+        "preset_name": preset.name,
+        "algorithm": preset.algorithm,
+        "start_address": hex(preset.start_address),
+        "end_address": hex(preset.end_address),
+        "checksum_address": hex(preset.checksum_address),
+        "byte_order": preset.byte_order.value,
+        "applied": True,
+    }
+    return {"applied": applied, "checksum_results": res}
 
 

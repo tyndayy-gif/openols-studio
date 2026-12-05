@@ -111,6 +111,12 @@ class MapDefinition(BaseModel):
     duplicate_addresses: list[int] = Field(default_factory=list)
     confidence: float = 1.0
     source: Literal["manual", "a2l", "damos", "xdf", "scanner", "preset"] = "manual"
+    signature_id: str = ""
+    data_source: str = ""
+    skip_bytes: int = 0
+    number_format: Literal["decimal", "hex", "signed"] = "decimal"
+    epson_factor: float = 0.0
+    stat_address: Optional[int] = None
 
 
 class EcuIdentification(BaseModel):

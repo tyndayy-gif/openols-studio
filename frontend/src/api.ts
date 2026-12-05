@@ -1,6 +1,7 @@
 import type {
   ByteOrder,
   ChecksumBlockResult,
+  ChecksumPreset,
   ComparePatchMode,
   CompareSummaryResponse,
   DataAreaBlock,
@@ -12,6 +13,7 @@ import type {
   FunktionsrahmenItem,
   MapDataPayload,
   MapDefinition,
+  MapStatsResponse,
   MathOpType,
   OlsPluginInfo,
   ParallelMapCandidate,
@@ -497,5 +499,33 @@ export const api = {
         auto_offset: autoOffset,
         manual_offset: manualOffset,
       }),
+    }),
+
+  getMapStats: (projectId: string, mapId: string) =>
+    requestJson<MapStatsResponse>(`/projects/${projectId}/maps/${mapId}/stats`),
+
+  exportMapCsv: (projectId: string, mapId: string, mode: 'phys' | 'raw' = 'phys') =>
+    `${API_BASE}/projects/${projectId}/maps/${mapId}/export?mode=${mode}`,
+
+  listChecksumPresets: () =>
+    requestJson<ChecksumPreset[]>('/checksum-presets'),
+
+  applyChecksumPreset: (projectId: string, presetId: string) =>
+    requestJson<{
+      applied: {
+        preset_id: string;
+        preset_name: string;
+        algorithm: string;
+        start_address: string;
+        end_address: string;
+        checksum_address: string;
+        byte_order: string;
+        applied: boolean;
+      };
+      checksum_results: ChecksumBlockResult[];
+    }>(`/projects/${projectId}/checksums/preset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ preset_id: presetId }).toString(),
     }),
 };

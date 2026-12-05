@@ -691,6 +691,54 @@ code,
   color: #fef08a;
 }
 
+/* WinOLS-style color scale legend */
+.color-scale-legend {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  background: #0d131e;
+  border-top: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  flex-wrap: wrap;
+}
+
+.color-scale-bar {
+  width: 120px;
+  height: 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: linear-gradient(to right, #142a5a 0%, #2a7a4d 33%, #7a9a20 66%, #c24a10 100%);
+}
+
+.color-scale-labels {
+  display: flex;
+  justify-content: space-between;
+  width: 120px;
+  margin-top: 2px;
+}
+
+.color-scale-label {
+  font-size: 9.5px;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.color-scale-legend span {
+  margin-left: 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.color-scale-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
 .cell-inline-input {
   width: 64px;
   padding: 1px 3px;

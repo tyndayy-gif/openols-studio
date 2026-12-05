@@ -45,6 +45,12 @@ export interface MapDefinition {
   duplicate_addresses: number[];
   confidence: number;
   source: 'manual' | 'a2l' | 'damos' | 'xdf' | 'scanner' | 'preset';
+  signature_id: string;
+  data_source: string;
+  skip_bytes: number;
+  number_format: 'decimal' | 'hex' | 'signed';
+  epson_factor: number;
+  stat_address: number | null;
 }
 
 export interface EcuIdentification {
@@ -255,3 +261,33 @@ export type MathOpType =
   | 'interpolate_row'
   | 'interpolate_col'
   | 'restore_ori';
+
+export interface ChecksumPreset {
+  id: string;
+  name: string;
+  ecu_platform: string;
+  description: string;
+  algorithm: 'sum8' | 'sum16' | 'sum32' | 'xor16' | 'crc16' | 'crc32';
+  byte_order: ByteOrder;
+  start_address: number;
+  end_address: number;
+  checksum_address: number;
+  complement: 'none' | 'ones' | 'twos';
+  applies_to: string[];
+}
+
+export interface MapStatsResponse {
+  map_id: string;
+  map_name: string;
+  rows: number;
+  cols: number;
+  count: number;
+  min: number;
+  max: number;
+  mean: number;
+  std: number;
+  percentiles: { p25: number; p50: number; p75: number; p90: number };
+  data_type: DataType;
+  byte_order: ByteOrder;
+  unit: string;
+}

@@ -263,35 +263,41 @@ def _surface_quality_score(mat: np.ndarray) -> float:
     span = vmax - vmin
     if span < 3.0 or vmax >= 65534:
         return 0.0
-    # At least 3 distinct values
-    if len(np.unique(mat)) < min(4, mat.size // 2):
-        return 0.0
 
     if mat.shape[0] == 1:
+        if len(np.unique(mat)) < min(4, mat.size // 2):
+            return 0.0
         diffs = np.abs(np.diff(mat[0]))
         smoothness = 1.0 - min(1.0, float(np.mean(diffs)) / (span + 1e-6))
         return max(0.0, min(1.0, smoothness))
 
+    # Cheap smoothness rejection first (most code/garbage windows fail here),
+    # before the costlier unique() sort and correlation passes.
     row_diffs = np.abs(np.diff(mat, axis=1))
     col_diffs = np.abs(np.diff(mat, axis=0))
-    mean_step = (float(np.mean(row_diffs)) + float(np.mean(col_diffs))) * 0.5
+    mean_step = (float(row_diffs.mean()) + float(col_diffs.mean())) * 0.5
     norm_step = mean_step / (span + 1e-6)
     if norm_step > 0.42:
         return 0.0
 
-    # Adjacent row correlation check
-    corrs: list[float] = []
-    for r in range(mat.shape[0] - 1):
-        a, b = mat[r], mat[r + 1]
-        sa, sb = float(np.std(a)), float(np.std(b))
-        if sa > 1e-6 and sb > 1e-6:
-            c = float(np.corrcoef(a, b)[0, 1])
-            if not np.isnan(c):
-                corrs.append(c)
-        elif abs(float(np.mean(a)) - float(np.mean(b))) < span * 0.15:
-            corrs.append(0.9)
+    # At least 3 distinct values
+    if len(np.unique(mat)) < min(4, mat.size // 2):
+        return 0.0
 
-    avg_corr = float(np.mean(corrs)) if corrs else 0.6
+    # Adjacent row Pearson correlation, vectorized over all row pairs at once
+    # (same result as np.corrcoef per pair; a per-row Python loop made 2 MB scans take minutes).
+    means = mat.mean(axis=1)
+    centered = mat - means[:, None]
+    stds = np.sqrt((centered * centered).mean(axis=1))
+    sa, sb = stds[:-1], stds[1:]
+    both_vary = (sa > 1e-6) & (sb > 1e-6)
+    pair_cov = (centered[:-1] * centered[1:]).mean(axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        pair_corr = np.clip(pair_cov / (sa * sb), -1.0, 1.0)
+    flat_close = ~both_vary & (np.abs(means[:-1] - means[1:]) < span * 0.15)
+    corrs = np.concatenate((pair_corr[both_vary], np.full(int(flat_close.sum()), 0.9)))
+
+    avg_corr = float(corrs.mean()) if corrs.size else 0.6
     if avg_corr < 0.35:
         return 0.0
 

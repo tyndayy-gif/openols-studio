@@ -555,6 +555,17 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
     mapDef.duplicate_addresses.map((a) => `0x${a.toString(16).toUpperCase()}`).join(', ')
   );
 
+  const [signatureId, setSignatureId] = useState(mapDef.signature_id || '');
+  const [dataSource, setDataSource] = useState(mapDef.data_source || '');
+  const [skipBytes, setSkipBytes] = useState(String(mapDef.skip_bytes || 0));
+  const [numberFormat, setNumberFormat] = useState<'decimal' | 'hex' | 'signed'>(
+    mapDef.number_format || 'decimal'
+  );
+  const [epsonFactor, setEpsonFactor] = useState(String(mapDef.epson_factor || 0));
+  const [statAddrHex, setStatAddrHex] = useState(
+    mapDef.stat_address !== null ? `0x${mapDef.stat_address.toString(16).toUpperCase()}` : ''
+  );
+
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -586,6 +597,8 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
       .map(parseHexAddr)
       .filter((n) => !Number.isNaN(n) && n >= 0);
 
+    const parsedStat = statAddrHex.trim() ? parseHexAddr(statAddrHex) : null;
+
     const dims: 1 | 2 | 3 = nRows === 1 && nCols === 1 ? 1 : nRows === 1 ? 2 : 3;
 
     const updated: MapDefinition = {
@@ -601,6 +614,12 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
       layout,
       data_type: dataType,
       byte_order: byteOrder,
+      signature_id: signatureId.trim(),
+      data_source: dataSource.trim(),
+      skip_bytes: Math.max(0, parseInt(skipBytes, 10) || 0),
+      number_format: numberFormat,
+      epson_factor: parseFloat(epsonFactor.replace(',', '.')) || 0,
+      stat_address: parsedStat,
       formula: {
         ...mapDef.formula,
         is_rational: false,
@@ -819,6 +838,40 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
               <span>Описание / инженерная заметка:</span>
               <input className="input-ctrl" value={description} onChange={(e) => setDescription(e.target.value)} />
             </label>
+          </div>
+
+          <div className="modal-section-box">
+            <h4>WinOLS properties (Signature / Data source / Format)</h4>
+            <div className="form-grid">
+              <label className="form-field">
+                <span>Signature ID:</span>
+                <input className="input-ctrl mono" value={signatureId} onChange={(e) => setSignatureId(e.target.value)} placeholder="CD46" />
+              </label>
+              <label className="form-field">
+                <span>Data source:</span>
+                <input className="input-ctrl" value={dataSource} onChange={(e) => setDataSource(e.target.value)} placeholder="Epson" />
+              </label>
+              <label className="form-field">
+                <span>Number format:</span>
+                <select className="select-ctrl" value={numberFormat} onChange={(e) => setNumberFormat(e.target.value as 'decimal' | 'hex' | 'signed')}>
+                  <option value="decimal">Decimal (Base 10)</option>
+                  <option value="hex">Hexadecimal</option>
+                  <option value="signed">Signed</option>
+                </select>
+              </label>
+              <label className="form-field">
+                <span>Skip bytes:</span>
+                <input className="input-ctrl mono" value={skipBytes} onChange={(e) => setSkipBytes(e.target.value)} />
+              </label>
+              <label className="form-field">
+                <span>Epson factor:</span>
+                <input className="input-ctrl mono" value={epsonFactor} onChange={(e) => setEpsonFactor(e.target.value)} />
+              </label>
+              <label className="form-field">
+                <span>Stat address (HEX):</span>
+                <input className="input-ctrl mono" value={statAddrHex} onChange={(e) => setStatAddrHex(e.target.value)} placeholder="0x..." />
+              </label>
+            </div>
           </div>
 
           <div className="modal-actions" style={{ justifyContent: 'space-between' }}>

@@ -1,4 +1,4 @@
-# Build standalone Windows x64 executable bundle for OpenOLS Studio
+﻿# Build standalone Windows x64 executable bundle for OpenOLS Studio
 $ErrorActionPreference = "Stop"
 $RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 

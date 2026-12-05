@@ -375,3 +375,99 @@ def test_pro_suite_dtc_parallel_percent_noread_and_funktionsrahmen() -> None:
         assert "DCM6.2" in delphi_id.ecu_family
     finally:
         client.delete(f"/api/projects/{pid}")
+
+
+def test_checksum_presets_list_and_apply() -> None:
+    client = TestClient(app)
+
+    r = client.get("/api/checksum-presets")
+    assert r.status_code == 200
+    presets = r.json()
+    assert len(presets) >= 5
+    ids = {p["id"] for p in presets}
+    assert "bosch_edc15_full" in ids
+    assert "generic_crc32_full" in ids
+
+    # Apply a preset to a demo project
+    r_demo = client.post("/api/projects/demo?load_a2l_definitions=true")
+    assert r_demo.status_code == 200
+    pid = r_demo.json()["id"]
+    try:
+        first_preset = presets[0]
+        # Skip presets whose addresses exceed buffer size for big-images on small flash
+        demo_size = r_demo.json()["ecu_info"]["file_size"]
+        target = next(
+            p for p in presets if p["end_address"] <= demo_size
+        )
+        r_apply = client.post(
+            f"/api/projects/{pid}/checksums/preset",
+            data={"preset_id": target["id"]},
+        )
+        assert r_apply.status_code == 200, r_apply.text
+        body = r_apply.json()
+        assert body["applied"]["applied"] is True
+        assert body["applied"]["preset_id"] == target["id"]
+        assert len(body["checksum_results"]) >= 1
+
+        # Verify the applied custom checksum now appears on checksums list
+        r_cs = client.get(f"/api/projects/{pid}/checksums")
+        assert r_cs.status_code == 200
+        names = [c["name"] for c in r_cs.json()]
+        assert any(target["name"] in n for n in names)
+    finally:
+        client.delete(f"/api/projects/{pid}")
+
+
+def test_map_stats_and_csv_export() -> None:
+    client = TestClient(app)
+    r_demo = client.post("/api/projects/demo?load_a2l_definitions=true")
+    assert r_demo.status_code == 200
+    pid = r_demo.json()["id"]
+    try:
+        maps = client.get(f"/api/projects/{pid}/maps").json()
+        assert len(maps) >= 1
+        tq_map = maps[0]
+
+        # Stats endpoint
+        r_stats = client.get(f"/api/projects/{pid}/maps/{tq_map['id']}/stats")
+        assert r_stats.status_code == 200
+        stats = r_stats.json()
+        assert stats["map_id"] == tq_map["id"]
+        assert stats["rows"] == tq_map["rows"]
+        assert stats["cols"] == tq_map["cols"]
+        assert stats["count"] == stats["rows"] * stats["cols"]
+        assert stats["max"] >= stats["min"]
+        assert set(stats["percentiles"].keys()) == {"p25", "p50", "p75", "p90"}
+
+        # CSV export (phys and raw)
+        for mode in ("phys", "raw"):
+            r_csv = client.get(
+                f"/api/projects/{pid}/maps/{tq_map['id']}/export?mode={mode}"
+            )
+            assert r_csv.status_code == 200, r_csv.text
+            assert r_csv.headers["content-type"].startswith("text/csv")
+            text = r_csv.content.decode("utf-8-sig")
+            lines = [l for l in text.splitlines() if l]
+            assert len(lines) >= stats["rows"] + 1  # header + rows
+            cols = stats["cols"]
+            assert len(lines[0].split(",")) == cols + 1  # Y col + X values
+            for row_line in lines[1:]:
+                assert len(row_line.split(",")) == cols + 1
+
+    finally:
+        client.delete(f"/api/projects/{pid}")
+
+
+def test_checksum_preset_match_to_ecu() -> None:
+    from openols.checksum_presets import match_presets_to_ecu, get_preset_by_id
+
+    p = get_preset_by_id("bosch_edc15_full")
+    assert p is not None
+    assert p.algorithm == "sum32"
+    assert p.complement == "ones"
+
+    hits = match_presets_to_ecu("0281010590", "1037353528")
+    assert any(h.id == "bosch_edc15_full" for h in hits)
+
+    generic = match_presets_to_ecu("UNKNOWN", "UNKNOWN")
+    assert len(generic) == 0
