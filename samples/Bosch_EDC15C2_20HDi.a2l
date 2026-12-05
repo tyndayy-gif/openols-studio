@@ -1,0 +1,149 @@
+ASAP2_VERSION 1 61
+/begin PROJECT PSA_EDC15C2_20HDI "Bosch EDC15C2 2.0 HDi Common Rail Calibration"
+  /begin MODULE EDC15C2 "0281010590_1037353528"
+    /begin MOD_COMMON "C167 Little Endian"
+      BYTE_ORDER MSB_LAST
+    /end MOD_COMMON
+
+    /begin RECORD_LAYOUT RL_UWORD_ROW
+      FNC_VALUES 1 UWORD ROW_DIR DIRECT
+    /end RECORD_LAYOUT
+
+    /begin COMPU_METHOD CM_IDENT "Direct 1:1" RAT_FUNC "%6.0" ""
+      COEFFS 0 1 0 0 0 1
+    /end COMPU_METHOD
+    /begin COMPU_METHOD CM_RPM "Engine Speed" RAT_FUNC "%6.0" "RPM"
+      COEFFS 0 1 0 0 0 1
+    /end COMPU_METHOD
+    /begin COMPU_METHOD CM_IQ "Injection Quantity" RAT_FUNC "%6.2" "mg/str"
+      COEFFS 0 100 0 0 0 1
+    /end COMPU_METHOD
+    /begin COMPU_METHOD CM_PCT "Percentage" RAT_FUNC "%6.1" "%"
+      COEFFS 0 100 0 0 0 1
+    /end COMPU_METHOD
+    /begin COMPU_METHOD CM_MAF "Air Mass" RAT_FUNC "%6.1" "mg/str"
+      COEFFS 0 10 0 0 0 1
+    /end COMPU_METHOD
+    /begin COMPU_METHOD CM_MBAR "Pressure mbar" RAT_FUNC "%6.0" "mbar"
+      COEFFS 0 1 0 0 0 1
+    /end COMPU_METHOD
+    /begin COMPU_METHOD CM_MV "Sensor Voltage" RAT_FUNC "%6.0" "mV"
+      COEFFS 0 1 0 0 0 1
+    /end COMPU_METHOD
+    /begin COMPU_METHOD CM_BAR "Rail Pressure bar" RAT_FUNC "%6.1" "bar"
+      COEFFS 0 10 0 0 0 1
+    /end COMPU_METHOD
+    /begin COMPU_METHOD CM_DEG_KW "Crankshaft Angle" LINEAR "%6.2" "deg KW"
+      COEFFS_LINEAR 0.0234375 0.0
+    /end COMPU_METHOD
+
+    /begin AXIS_PTS AX_SHARED_IQ "Shared Injection Quantity Axis" 0x20104 N_IQ RL_UWORD_ROW 0 CM_IQ 16 0.0 100.0
+    /end AXIS_PTS
+    /begin AXIS_PTS AX_SHARED_RPM "Shared Engine Speed Axis" 0x20128 N_RPM RL_UWORD_ROW 0 CM_RPM 16 0.0 6000.0
+    /end AXIS_PTS
+    /begin AXIS_PTS AX_MAP_MV "MAP Sensor Voltage Axis" 0x21004 U_MAP RL_UWORD_ROW 0 CM_MV 4 0.0 5000.0
+    /end AXIS_PTS
+    /begin AXIS_PTS AX_DW_PEDAL "Pedal Position Axis" 0x21024 APP RL_UWORD_ROW 0 CM_PCT 8 0.0 100.0
+    /end AXIS_PTS
+    /begin AXIS_PTS AX_DW_RPM "DW Engine Speed Axis" 0x21038 N_MOT RL_UWORD_ROW 0 CM_RPM 12 0.0 6000.0
+    /end AXIS_PTS
+    /begin AXIS_PTS AX_TL_RPM "Torque RPM Axis" 0x21114 N_MOT RL_UWORD_ROW 0 CM_RPM 16 0.0 6000.0
+    /end AXIS_PTS
+    /begin AXIS_PTS AX_TL_ATM "Atmospheric Pressure Axis" 0x21138 P_ATM RL_UWORD_ROW 0 CM_MBAR 3 600.0 1100.0
+    /end AXIS_PTS
+    /begin AXIS_PTS AX_SMK_MAF "Air Mass MAF Axis" 0x211A4 MAF RL_UWORD_ROW 0 CM_MAF 13 0.0 1500.0
+    /end AXIS_PTS
+    /begin AXIS_PTS AX_SMK_RPM "Smoke RPM Axis" 0x211C2 N_MOT RL_UWORD_ROW 0 CM_RPM 16 0.0 6000.0
+    /end AXIS_PTS
+    /begin AXIS_PTS AX_BST_IQ "Boost IQ Axis" 0x21394 Q_INJ RL_UWORD_ROW 0 CM_IQ 10 0.0 100.0
+    /end AXIS_PTS
+    /begin AXIS_PTS AX_BST_RPM "Boost RPM Axis" 0x213AC N_MOT RL_UWORD_ROW 0 CM_RPM 16 0.0 6000.0
+    /end AXIS_PTS
+    /begin AXIS_PTS AX_EGR_IQ "EGR IQ Axis" 0x21694 Q_INJ RL_UWORD_ROW 0 CM_IQ 12 0.0 100.0
+    /end AXIS_PTS
+    /begin AXIS_PTS AX_EGR_RPM "EGR RPM Axis" 0x216B0 N_MOT RL_UWORD_ROW 0 CM_RPM 16 0.0 6000.0
+    /end AXIS_PTS
+
+    /begin CHARACTERISTIC SVBL_MAX "Single Value Boost Limiter (SVBL)" VALUE 0x20800 RL_UWORD_ROW 0 CM_MBAR 900.0 3500.0
+    /end CHARACTERISTIC
+
+    /begin CHARACTERISTIC KL_MAP_LIN "MAP Sensor Linearization (53324)" CURVE 0x2100C RL_UWORD_ROW 0 CM_MBAR 100.0 4000.0
+      /begin AXIS_DESCR COM_AXIS U_MAP CM_MV 4 0.0 5000.0
+        AXIS_PTS_REF AX_MAP_MV
+      /end AXIS_DESCR
+    /end CHARACTERISTIC
+
+    /begin CHARACTERISTIC KF_PEDAL_DW "Driver's Wish (Pedal Torque Request)" MAP 0x21050 RL_UWORD_ROW 0 CM_IQ 0.0 100.0
+      /begin AXIS_DESCR COM_AXIS Pedal_Pct CM_PCT 8 0.0 100.0
+        AXIS_PTS_REF AX_DW_PEDAL
+      /end AXIS_DESCR
+      /begin AXIS_DESCR COM_AXIS Engine_RPM CM_RPM 12 0.0 6000.0
+        AXIS_PTS_REF AX_DW_RPM
+      /end AXIS_DESCR
+    /end CHARACTERISTIC
+
+    /begin CHARACTERISTIC KF_TRQ_LIM "Main Torque Limiter (RPM x Atm.Pressure)" MAP 0x2113E RL_UWORD_ROW 0 CM_IQ 0.0 100.0
+      /begin AXIS_DESCR COM_AXIS Engine_RPM CM_RPM 16 0.0 6000.0
+        AXIS_PTS_REF AX_TL_RPM
+      /end AXIS_DESCR
+      /begin AXIS_DESCR COM_AXIS Atm_Pressure CM_MBAR 3 600.0 1100.0
+        AXIS_PTS_REF AX_TL_ATM
+      /end AXIS_DESCR
+    /end CHARACTERISTIC
+
+    /begin CHARACTERISTIC KF_SMOKE_MAF "Smoke Limiter (IQ by MAF Air Mass)" MAP 0x211E2 RL_UWORD_ROW 0 CM_IQ 0.0 100.0
+      /begin AXIS_DESCR COM_AXIS Air_Mass_MAF CM_MAF 13 0.0 1500.0
+        AXIS_PTS_REF AX_SMK_MAF
+      /end AXIS_DESCR
+      /begin AXIS_DESCR COM_AXIS Engine_RPM CM_RPM 16 0.0 6000.0
+        AXIS_PTS_REF AX_SMK_RPM
+      /end AXIS_DESCR
+    /end CHARACTERISTIC
+
+    /begin CHARACTERISTIC KF_BOOST_REQ "Target Boost Pressure" MAP 0x213CC RL_UWORD_ROW 0 CM_MBAR 900.0 3500.0
+      /begin AXIS_DESCR COM_AXIS Inj_Quantity CM_IQ 10 0.0 100.0
+        AXIS_PTS_REF AX_BST_IQ
+      /end AXIS_DESCR
+      /begin AXIS_DESCR COM_AXIS Engine_RPM CM_RPM 16 0.0 6000.0
+        AXIS_PTS_REF AX_BST_RPM
+      /end AXIS_DESCR
+    /end CHARACTERISTIC
+
+    /begin CHARACTERISTIC KF_VNT_N75 "Turbo VNT Geometry Duty (N75)" MAP 0x2154C RL_UWORD_ROW 0 CM_PCT 0.0 100.0
+      /begin AXIS_DESCR COM_AXIS Inj_Quantity CM_IQ 10 0.0 100.0
+        AXIS_PTS_REF AX_BST_IQ
+      /end AXIS_DESCR
+      /begin AXIS_DESCR COM_AXIS Engine_RPM CM_RPM 16 0.0 6000.0
+        AXIS_PTS_REF AX_BST_RPM
+      /end AXIS_DESCR
+    /end CHARACTERISTIC
+
+    /begin CHARACTERISTIC KF_EGR_MAF "EGR Desired Fresh Air Mass" MAP 0x216D0 RL_UWORD_ROW 0 CM_MAF 0.0 1500.0
+      /begin AXIS_DESCR COM_AXIS Inj_Quantity CM_IQ 12 0.0 100.0
+        AXIS_PTS_REF AX_EGR_IQ
+      /end AXIS_DESCR
+      /begin AXIS_DESCR COM_AXIS Engine_RPM CM_RPM 16 0.0 6000.0
+        AXIS_PTS_REF AX_EGR_RPM
+      /end AXIS_DESCR
+    /end CHARACTERISTIC
+
+    /begin CHARACTERISTIC KF_SOI_MAIN "Start of Injection Angle (SOI - Shared Axes)" MAP 0x25000 RL_UWORD_ROW 0 CM_DEG_KW -10.0 45.0
+      /begin AXIS_DESCR COM_AXIS Inj_Quantity CM_IQ 16 0.0 100.0
+        AXIS_PTS_REF AX_SHARED_IQ
+      /end AXIS_DESCR
+      /begin AXIS_DESCR COM_AXIS Engine_RPM CM_RPM 16 0.0 6000.0
+        AXIS_PTS_REF AX_SHARED_RPM
+      /end AXIS_DESCR
+    /end CHARACTERISTIC
+
+    /begin CHARACTERISTIC KF_RAIL_PRESS "Common Rail Fuel Pressure (Shared Axes)" MAP 0x25400 RL_UWORD_ROW 0 CM_BAR 100.0 1800.0
+      /begin AXIS_DESCR COM_AXIS Inj_Quantity CM_IQ 16 0.0 100.0
+        AXIS_PTS_REF AX_SHARED_IQ
+      /end AXIS_DESCR
+      /begin AXIS_DESCR COM_AXIS Engine_RPM CM_RPM 16 0.0 6000.0
+        AXIS_PTS_REF AX_SHARED_RPM
+      /end AXIS_DESCR
+    /end CHARACTERISTIC
+
+  /end MODULE
+/end PROJECT

@@ -1,0 +1,46 @@
+ASAP2_VERSION 1 61
+/begin PROJECT VAG_MED17_5_20TSI "Bosch MED17.5 2.0 TSI Calibration"
+  /begin MODULE MED17_5 "0261S04321_1037512345"
+    /begin MOD_COMMON "TriCore Little Endian"
+      BYTE_ORDER MSB_LAST
+    /end MOD_COMMON
+    /begin RECORD_LAYOUT RL_U16
+      FNC_VALUES 1 UWORD ROW_DIR DIRECT
+    /end RECORD_LAYOUT
+    /begin RECORD_LAYOUT RL_S16
+      FNC_VALUES 1 SWORD ROW_DIR DIRECT
+    /end RECORD_LAYOUT
+    /begin COMPU_METHOD CM_RPM "RPM" RAT_FUNC "%6.0" "RPM"
+      COEFFS 0 1 0 0 0 1
+    /end COMPU_METHOD
+    /begin COMPU_METHOD CM_RL "Relative Air Load" RAT_FUNC "%6.1" "%"
+      COEFFS 0 10 0 0 0 1
+    /end COMPU_METHOD
+    /begin COMPU_METHOD CM_IGN "Ignition Angle" LINEAR "%6.1" "deg KW"
+      COEFFS_LINEAR 0.1 0.0
+    /end COMPU_METHOD
+    /begin COMPU_METHOD CM_TRQ "Relative Torque" RAT_FUNC "%6.2" "%"
+      COEFFS 0 100 0 0 0 1
+    /end COMPU_METHOD
+    /begin AXIS_PTS AX_RL "Relative Load rl" 0x10100 RL RL_U16 0 CM_RL 12 0.0 250.0
+    /end AXIS_PTS
+    /begin AXIS_PTS AX_NMOT "Engine Speed nmot" 0x10140 NMOT RL_U16 0 CM_RPM 16 0.0 7500.0
+    /end AXIS_PTS
+    /begin CHARACTERISTIC KFZW "Ignition Timing Base Map (KFZW)" MAP 0x11000 RL_S16 0 CM_IGN -20.0 55.0
+      /begin AXIS_DESCR COM_AXIS Rel_Load CM_RL 12 0.0 250.0
+        AXIS_PTS_REF AX_RL
+      /end AXIS_DESCR
+      /begin AXIS_DESCR COM_AXIS Engine_RPM CM_RPM 16 0.0 7500.0
+        AXIS_PTS_REF AX_NMOT
+      /end AXIS_DESCR
+    /end CHARACTERISTIC
+    /begin CHARACTERISTIC KFMIOP "Optimal Engine Torque Map (KFMIOP)" MAP 0x11400 RL_U16 0 CM_TRQ 0.0 100.0
+      /begin AXIS_DESCR COM_AXIS Rel_Load CM_RL 12 0.0 250.0
+        AXIS_PTS_REF AX_RL
+      /end AXIS_DESCR
+      /begin AXIS_DESCR COM_AXIS Engine_RPM CM_RPM 16 0.0 7500.0
+        AXIS_PTS_REF AX_NMOT
+      /end AXIS_DESCR
+    /end CHARACTERISTIC
+  /end MODULE
+/end PROJECT

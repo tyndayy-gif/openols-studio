@@ -1,0 +1,236 @@
+{
+  "id": "d4c0185b9d",
+  "name": "VAG 2.0 TSI — Bosch MED17.5 TriCore (Demo)",
+  "original_filename": "Bosch_MED17_5_20TSI_ORI.bin",
+  "base_address": 0,
+  "created_at": "2026-12-03 14:23:54 UTC",
+  "updated_at": "2026-12-03 14:23:54 UTC",
+  "ecu_info": {
+    "ecu_brand": "Bosch",
+    "ecu_family": "Bosch MED17.x",
+    "hw_number": "0261S04321",
+    "sw_number": "1037512345",
+    "part_number": "06J906026AB",
+    "detected_mcu_hint": "Infineon TriCore TC17xx (Little-Endian)",
+    "suggested_byte_order": "lohi",
+    "suggested_data_type": "u16",
+    "file_size": 131072,
+    "ascii_strings": [
+      "BOSCH MED17.5 2.0L R4/4V TFSI",
+      "HW: 0261S04321",
+      "SW: 1037512345",
+      "VAG: 06J906026AB",
+      "C\"Z4~O",
+      "'Ti!N",
+      "?)YUer",
+      "\"Enrz",
+      "nk,^a|",
+      "I \"g5",
+      ";pq8YP",
+      "L4XzJ",
+      ".8vnH",
+      "{,N-S",
+      "(!q6!}",
+      "}iAOdU",
+      "k0OA*5f",
+      "m*&tw",
+      ":4:&.",
+      "nI$/k",
+      "3g8u8",
+      "&_iU,",
+      "bw/Yp",
+      "2,:-h",
+      "l4h0z"
+    ]
+  },
+  "versions": [
+    {
+      "id": "ori",
+      "name": "ORI (Original Stock)",
+      "description": "Неизменяемый эталонный стоковый дамп",
+      "created_at": "2026-12-03 14:23:54 UTC",
+      "parent_id": null,
+      "modified_bytes_count": 0,
+      "sha256": "c9372f3957398f75"
+    },
+    {
+      "id": "mod_stage1",
+      "name": "Stage 1 (Working Mod)",
+      "description": "Рабочая версия для калибровки",
+      "created_at": "2026-12-03 14:23:54 UTC",
+      "parent_id": "ori",
+      "modified_bytes_count": 0,
+      "sha256": "c9372f3957398f75"
+    }
+  ],
+  "active_version_id": "mod_stage1",
+  "maps": [
+    {
+      "id": "a2l_KFZW_11000",
+      "name": "KFZW — Ignition Timing Base Map (KFZW)",
+      "category": "Turbo & Boost Control",
+      "description": "Ignition Timing Base Map (KFZW)",
+      "unit": "deg KW",
+      "dimensions": 3,
+      "address": 69632,
+      "rows": 16,
+      "cols": 12,
+      "layout": "row_major",
+      "data_type": "i16",
+      "byte_order": "lohi",
+      "formula": {
+        "factor": 0.1,
+        "offset": 0.0,
+        "is_rational": false,
+        "coeffs": [
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "precision": 2
+      },
+      "x_axis": {
+        "name": "Rel_Load",
+        "unit": "%",
+        "length": 12,
+        "source": "address",
+        "address": 65792,
+        "data_type": "u16",
+        "byte_order": "lohi",
+        "formula": {
+          "factor": 0.1,
+          "offset": -0.0,
+          "is_rational": false,
+          "coeffs": [
+            0.0,
+            10.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "precision": 2
+        },
+        "fixed_values": [],
+        "descriptor_id": null
+      },
+      "y_axis": {
+        "name": "Engine_RPM",
+        "unit": "RPM",
+        "length": 16,
+        "source": "address",
+        "address": 65856,
+        "data_type": "u16",
+        "byte_order": "lohi",
+        "formula": {
+          "factor": 1.0,
+          "offset": -0.0,
+          "is_rational": false,
+          "coeffs": [
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "precision": 1
+        },
+        "fixed_values": [],
+        "descriptor_id": null
+      },
+      "min_phys": -20.0,
+      "max_phys": 55.0,
+      "duplicate_addresses": [],
+      "confidence": 1.0,
+      "source": "a2l"
+    },
+    {
+      "id": "a2l_KFMIOP_11400",
+      "name": "KFMIOP — Optimal Engine Torque Map (KFMIOP)",
+      "category": "Torque & Driver Wish",
+      "description": "Optimal Engine Torque Map (KFMIOP)",
+      "unit": "%",
+      "dimensions": 3,
+      "address": 70656,
+      "rows": 16,
+      "cols": 12,
+      "layout": "row_major",
+      "data_type": "u16",
+      "byte_order": "lohi",
+      "formula": {
+        "factor": 0.01,
+        "offset": -0.0,
+        "is_rational": false,
+        "coeffs": [
+          0.0,
+          100.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "precision": 3
+      },
+      "x_axis": {
+        "name": "Rel_Load",
+        "unit": "%",
+        "length": 12,
+        "source": "address",
+        "address": 65792,
+        "data_type": "u16",
+        "byte_order": "lohi",
+        "formula": {
+          "factor": 0.1,
+          "offset": -0.0,
+          "is_rational": false,
+          "coeffs": [
+            0.0,
+            10.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "precision": 2
+        },
+        "fixed_values": [],
+        "descriptor_id": null
+      },
+      "y_axis": {
+        "name": "Engine_RPM",
+        "unit": "RPM",
+        "length": 16,
+        "source": "address",
+        "address": 65856,
+        "data_type": "u16",
+        "byte_order": "lohi",
+        "formula": {
+          "factor": 1.0,
+          "offset": -0.0,
+          "is_rational": false,
+          "coeffs": [
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "precision": 1
+        },
+        "fixed_values": [],
+        "descriptor_id": null
+      },
+      "min_phys": 0.0,
+      "max_phys": 100.0,
+      "duplicate_addresses": [],
+      "confidence": 1.0,
+      "source": "a2l"
+    }
+  ],
+  "custom_checksums": []
+}

@@ -1,0 +1,289 @@
+<?xml version='1.0' encoding='utf-8'?>
+<XDFFORMAT version="1.70">
+  <XDFHEADER>
+    <deftitle>Bosch EDC15C2 2.0 HDi (0281010590)</deftitle>
+    <description>Exported by OpenOLS Studio</description>
+    <CATEGORY index="0x0" name="Exhaust &amp; Emissions (EGR/DPF)" />
+    <CATEGORY index="0x1" name="Fuel &amp; Injection" />
+    <CATEGORY index="0x2" name="Torque &amp; Driver Wish" />
+    <CATEGORY index="0x3" name="Turbo &amp; Boost Control" />
+  </XDFHEADER>
+  <XDFTABLE uniqueid="0xB36E" flags="0x30">
+    <title>SVBL_MAX — Single Value Boost Limiter (SVBL)</title>
+    <description>Single Value Boost Limiter (SVBL)</description>
+    <CATEGORYMEM index="0" category="4" />
+    <XDFAXIS id="x" uniqueid="0x0">
+      <indexcount>1</indexcount>
+      <units />
+    </XDFAXIS>
+    <XDFAXIS id="y" uniqueid="0x0">
+      <indexcount>1</indexcount>
+      <units />
+    </XDFAXIS>
+    <XDFAXIS id="z">
+      <units>mbar</units>
+      <decimalpl>1</decimalpl>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x20800" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="1" />
+      <MATH equation="X*1.0+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+  </XDFTABLE>
+  <XDFTABLE uniqueid="0xC532" flags="0x30">
+    <title>KL_MAP_LIN — MAP Sensor Linearization (53324)</title>
+    <description>MAP Sensor Linearization (53324)</description>
+    <CATEGORYMEM index="0" category="4" />
+    <XDFAXIS id="x" uniqueid="0x0">
+      <indexcount>4</indexcount>
+      <units>mV</units>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x21004" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="4" />
+      <MATH equation="X*1.0+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+    <XDFAXIS id="y" uniqueid="0x0">
+      <indexcount>1</indexcount>
+      <units />
+    </XDFAXIS>
+    <XDFAXIS id="z">
+      <units>mbar</units>
+      <decimalpl>1</decimalpl>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x2100C" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="4" />
+      <MATH equation="X*1.0+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+  </XDFTABLE>
+  <XDFTABLE uniqueid="0xAD28" flags="0x30">
+    <title>KF_PEDAL_DW — Driver's Wish (Pedal Torque Request)</title>
+    <description>Driver's Wish (Pedal Torque Request)</description>
+    <CATEGORYMEM index="0" category="3" />
+    <XDFAXIS id="x" uniqueid="0x0">
+      <indexcount>8</indexcount>
+      <units>%</units>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x21024" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="8" />
+      <MATH equation="X*0.01+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+    <XDFAXIS id="y" uniqueid="0x0">
+      <indexcount>12</indexcount>
+      <units>RPM</units>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x21038" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="12" />
+      <MATH equation="X*1.0+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+    <XDFAXIS id="z">
+      <units>mg/str</units>
+      <decimalpl>3</decimalpl>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x21050" mmedelementsizebits="16" mmedrowcount="12" mmedcolcount="8" />
+      <MATH equation="X*0.01+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+  </XDFTABLE>
+  <XDFTABLE uniqueid="0x5472" flags="0x30">
+    <title>KF_TRQ_LIM — Main Torque Limiter (RPM x Atm.Pressure)</title>
+    <description>Main Torque Limiter (RPM x Atm.Pressure)</description>
+    <CATEGORYMEM index="0" category="3" />
+    <XDFAXIS id="x" uniqueid="0x0">
+      <indexcount>16</indexcount>
+      <units>RPM</units>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x21114" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="16" />
+      <MATH equation="X*1.0+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+    <XDFAXIS id="y" uniqueid="0x0">
+      <indexcount>3</indexcount>
+      <units>mbar</units>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x21138" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="3" />
+      <MATH equation="X*1.0+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+    <XDFAXIS id="z">
+      <units>mg/str</units>
+      <decimalpl>3</decimalpl>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x2113E" mmedelementsizebits="16" mmedrowcount="3" mmedcolcount="16" />
+      <MATH equation="X*0.01+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+  </XDFTABLE>
+  <XDFTABLE uniqueid="0xE893" flags="0x30">
+    <title>KF_SMOKE_MAF — Smoke Limiter (IQ by MAF Air Mass)</title>
+    <description>Smoke Limiter (IQ by MAF Air Mass)</description>
+    <CATEGORYMEM index="0" category="2" />
+    <XDFAXIS id="x" uniqueid="0x0">
+      <indexcount>13</indexcount>
+      <units>mg/str</units>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x211A4" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="13" />
+      <MATH equation="X*0.1+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+    <XDFAXIS id="y" uniqueid="0x0">
+      <indexcount>16</indexcount>
+      <units>RPM</units>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x211C2" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="16" />
+      <MATH equation="X*1.0+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+    <XDFAXIS id="z">
+      <units>mg/str</units>
+      <decimalpl>3</decimalpl>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x211E2" mmedelementsizebits="16" mmedrowcount="16" mmedcolcount="13" />
+      <MATH equation="X*0.01+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+  </XDFTABLE>
+  <XDFTABLE uniqueid="0xFDD9" flags="0x30">
+    <title>KF_BOOST_REQ — Target Boost Pressure</title>
+    <description>Target Boost Pressure</description>
+    <CATEGORYMEM index="0" category="4" />
+    <XDFAXIS id="x" uniqueid="0x0">
+      <indexcount>10</indexcount>
+      <units>mg/str</units>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x21394" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="10" />
+      <MATH equation="X*0.01+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+    <XDFAXIS id="y" uniqueid="0x0">
+      <indexcount>16</indexcount>
+      <units>RPM</units>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x213AC" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="16" />
+      <MATH equation="X*1.0+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+    <XDFAXIS id="z">
+      <units>mbar</units>
+      <decimalpl>1</decimalpl>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x213CC" mmedelementsizebits="16" mmedrowcount="16" mmedcolcount="10" />
+      <MATH equation="X*1.0+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+  </XDFTABLE>
+  <XDFTABLE uniqueid="0xB2BA" flags="0x30">
+    <title>KF_VNT_N75 — Turbo VNT Geometry Duty (N75)</title>
+    <description>Turbo VNT Geometry Duty (N75)</description>
+    <CATEGORYMEM index="0" category="4" />
+    <XDFAXIS id="x" uniqueid="0x0">
+      <indexcount>10</indexcount>
+      <units>mg/str</units>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x21394" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="10" />
+      <MATH equation="X*0.01+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+    <XDFAXIS id="y" uniqueid="0x0">
+      <indexcount>16</indexcount>
+      <units>RPM</units>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x213AC" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="16" />
+      <MATH equation="X*1.0+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+    <XDFAXIS id="z">
+      <units>%</units>
+      <decimalpl>3</decimalpl>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x2154C" mmedelementsizebits="16" mmedrowcount="16" mmedcolcount="10" />
+      <MATH equation="X*0.01+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+  </XDFTABLE>
+  <XDFTABLE uniqueid="0x593B" flags="0x30">
+    <title>KF_EGR_MAF — EGR Desired Fresh Air Mass</title>
+    <description>EGR Desired Fresh Air Mass</description>
+    <CATEGORYMEM index="0" category="1" />
+    <XDFAXIS id="x" uniqueid="0x0">
+      <indexcount>12</indexcount>
+      <units>mg/str</units>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x21694" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="12" />
+      <MATH equation="X*0.01+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+    <XDFAXIS id="y" uniqueid="0x0">
+      <indexcount>16</indexcount>
+      <units>RPM</units>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x216B0" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="16" />
+      <MATH equation="X*1.0+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+    <XDFAXIS id="z">
+      <units>mg/str</units>
+      <decimalpl>2</decimalpl>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x216D0" mmedelementsizebits="16" mmedrowcount="16" mmedcolcount="12" />
+      <MATH equation="X*0.1+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+  </XDFTABLE>
+  <XDFTABLE uniqueid="0x87FE" flags="0x30">
+    <title>KF_SOI_MAIN — Start of Injection Angle (SOI - Shared Axes)</title>
+    <description>Start of Injection Angle (SOI - Shared Axes)</description>
+    <CATEGORYMEM index="0" category="2" />
+    <XDFAXIS id="x" uniqueid="0x0">
+      <indexcount>16</indexcount>
+      <units>mg/str</units>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x20104" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="16" />
+      <MATH equation="X*0.01+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+    <XDFAXIS id="y" uniqueid="0x0">
+      <indexcount>16</indexcount>
+      <units>RPM</units>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x20128" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="16" />
+      <MATH equation="X*1.0+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+    <XDFAXIS id="z">
+      <units>deg KW</units>
+      <decimalpl>3</decimalpl>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x25000" mmedelementsizebits="16" mmedrowcount="16" mmedcolcount="16" />
+      <MATH equation="X*0.0234375+0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+  </XDFTABLE>
+  <XDFTABLE uniqueid="0x8725" flags="0x30">
+    <title>KF_RAIL_PRESS — Common Rail Fuel Pressure (Shared Axes)</title>
+    <description>Common Rail Fuel Pressure (Shared Axes)</description>
+    <CATEGORYMEM index="0" category="2" />
+    <XDFAXIS id="x" uniqueid="0x0">
+      <indexcount>16</indexcount>
+      <units>mg/str</units>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x20104" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="16" />
+      <MATH equation="X*0.01+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+    <XDFAXIS id="y" uniqueid="0x0">
+      <indexcount>16</indexcount>
+      <units>RPM</units>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x20128" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="16" />
+      <MATH equation="X*1.0+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+    <XDFAXIS id="z">
+      <units>bar</units>
+      <decimalpl>2</decimalpl>
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x25400" mmedelementsizebits="16" mmedrowcount="16" mmedcolcount="16" />
+      <MATH equation="X*0.1+-0.0">
+        <VAR id="X" />
+      </MATH>
+    </XDFAXIS>
+  </XDFTABLE>
+</XDFFORMAT>
