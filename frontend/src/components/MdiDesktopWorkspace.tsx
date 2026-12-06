@@ -150,6 +150,17 @@ const MdiMapWindowBody: React.FC<{
       return;
     }
 
+    if (key === 'w' || key === 'W' || key === 'ц' || key === 'Ц') {
+      ev.preventDefault();
+      reshapeCols(mapDef.cols - 1);
+      return;
+    }
+    if (key === 'm' || key === 'M' || key === 'ь' || key === 'Ь') {
+      ev.preventDefault();
+      reshapeCols(mapDef.cols + 1);
+      return;
+    }
+
     let [nr, nc] = selFocus;
     let moved = true;
     if (key === 'ArrowDown' || code === 'Numpad2') nr = Math.min(maxR, nr + 1);
@@ -226,6 +237,21 @@ const MdiMapWindowBody: React.FC<{
     }
     return { min, max: Math.max(min + 1e-6, max) };
   }, [payload]);
+
+  const reshapeCols = (nextCols: number) => {
+    const c = Math.max(1, Math.min(64, nextCols));
+    const total = Math.max(1, mapDef.rows * mapDef.cols);
+    const r = Math.max(1, Math.min(1024, Math.ceil(total / c)));
+    const dims: 1 | 2 | 3 = r === 1 && c === 1 ? 1 : r === 1 || c === 1 ? 2 : 3;
+    void onQuickUpdateDef({
+      ...mapDef,
+      cols: c,
+      rows: r,
+      dimensions: dims,
+      x_axis: { ...mapDef.x_axis, length: c },
+      y_axis: { ...mapDef.y_axis, length: r },
+    });
+  };
 
   const runMath = async (op: MathOpType, customVal?: number) => {
     if (!payload) return;
@@ -319,6 +345,42 @@ const MdiMapWindowBody: React.FC<{
         </div>
 
         <div className="mdi-bar-right">
+          <button
+            className={`mdi-tiny-btn ${mapDef.cols === 1 ? 'active' : ''}`}
+            onClick={() => reshapeCols(1)}
+            title="Выстроить все значения в 1 столбик (1×N)"
+          >
+            1ст
+          </button>
+          <button
+            className={`mdi-tiny-btn ${mapDef.cols === 2 ? 'active' : ''}`}
+            onClick={() => reshapeCols(2)}
+            title="Выстроить в 2 столбца (2×N)"
+          >
+            2ст
+          </button>
+          <button
+            className={`mdi-tiny-btn ${mapDef.cols === 4 ? 'active' : ''}`}
+            onClick={() => reshapeCols(4)}
+            title="Выстроить в 4 столбца (4×N)"
+          >
+            4ст
+          </button>
+          <button
+            className="mdi-tiny-btn"
+            onClick={() => reshapeCols(mapDef.cols - 1)}
+            title="Уменьшить число столбцов (клавиша W)"
+          >
+            −ст
+          </button>
+          <button
+            className="mdi-tiny-btn"
+            onClick={() => reshapeCols(mapDef.cols + 1)}
+            title="Увеличить число столбцов (клавиша M)"
+          >
+            +ст
+          </button>
+          <span className="mdi-sep" />
           <button
             className={`mdi-tiny-btn ${mapDef.layout === 'col_major' ? 'active' : ''}`}
             onClick={() =>
