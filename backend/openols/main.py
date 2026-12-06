@@ -37,7 +37,13 @@ from .checksum_presets import (
     get_preset_by_id,
     preset_to_custom_range,
 )
-from .definitions import export_mappack_json, export_xdf, import_definitions_from_bytes
+from .definitions import (
+    export_mappack_csv,
+    export_mappack_json,
+    export_mappack_kp,
+    export_xdf,
+    import_definitions_from_bytes,
+)
 from .demo_generator import build_demo_edc15_bundle
 from .map_scanner import scan_firmware_maps
 from .models import (
@@ -715,25 +721,55 @@ async def import_map_definitions(
     file: UploadFile = File(...),
     address_offset: int = Form(0),
     replace_existing: bool = Form(False),
+    name_prefix: str = Form(""),
+    avoid_duplicates: bool = Form(True),
+    ignore_axis: bool = Form(False),
+    ignore_texts: bool = Form(False),
 ) -> list[MapDefinition]:
     proj = _require_project(project_id)
     raw = await file.read()
     fname = file.filename or "definitions.a2l"
-    imported = import_definitions_from_bytes(
-        raw_bytes=raw,
-        filename=fname,
-        firmware_len=len(proj.ori_buffer),
-        base_address=proj.base_address,
-        address_offset=address_offset,
-        default_byte_order=proj.ecu_info.suggested_byte_order,
-    )
+    try:
+        imported = import_definitions_from_bytes(
+            raw_bytes=raw,
+            filename=fname,
+            firmware_len=len(proj.ori_buffer),
+            base_address=proj.base_address,
+            address_offset=address_offset,
+            default_byte_order=proj.ecu_info.suggested_byte_order,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    prefix_clean = name_prefix.strip()
+    if prefix_clean:
+        for m in imported:
+            if not m.name.startswith(prefix_clean):
+                m.name = f"{prefix_clean}{m.name}"
+
+    def _dup_key(m: MapDefinition) -> tuple:
+        base = [m.address, m.rows, m.cols]
+        if not ignore_axis:
+            base.extend([m.x_axis.address, m.y_axis.address])
+        if not ignore_texts:
+            base.append(m.name.strip().lower())
+        return tuple(base)
+
     if replace_existing:
         proj.maps = imported
     else:
+        existing_keys = {_dup_key(m) for m in proj.maps}
         existing_addrs = {m.address for m in proj.maps}
         for m in imported:
-            if m.address not in existing_addrs:
-                proj.maps.append(m)
+            if avoid_duplicates:
+                if ignore_axis and ignore_texts:
+                    if m.address in existing_addrs:
+                        continue
+                elif _dup_key(m) in existing_keys:
+                    continue
+            existing_keys.add(_dup_key(m))
+            existing_addrs.add(m.address)
+            proj.maps.append(m)
         proj.maps.sort(key=lambda x: x.address)
     proj.save_metadata()
     return proj.maps
@@ -742,18 +778,66 @@ async def import_map_definitions(
 @app.get("/api/projects/{project_id}/export-definitions")
 def export_map_definitions(
     project_id: str,
-    fmt: Literal["xdf", "json"] = Query("xdf"),
+    fmt: Literal["kp", "csv", "xdf", "json"] = Query("kp"),
+    scope: Literal["all", "modified", "selected"] = Query("all"),
+    selected_ids: str = Query(""),
+    include_1d: bool = Query(True),
+    include_2d: bool = Query(True),
+    include_3d: bool = Query(True),
+    csv_cols: str = Query("address,name,id,size,comment"),
 ) -> Response:
     proj = _require_project(project_id)
-    safe_stem = "".join(c if c.isalnum() or c in "-_" else "_" for c in proj.name)[:48] or "openols_maps"
+    active_buf = proj.active_buffer
+    ori_buf = proj.ori_buffer
+    sel_set = {s.strip() for s in selected_ids.split(",") if s.strip()}
+
+    filtered: list[MapDefinition] = []
+    for m in proj.maps:
+        if m.dimensions == 1 and not include_1d:
+            continue
+        if m.dimensions == 2 and not include_2d:
+            continue
+        if m.dimensions == 3 and not include_3d:
+            continue
+        if scope == "selected" and sel_set and m.id not in sel_set:
+            continue
+        if scope == "modified":
+            elem_sz = DTYPE_SPECS[(m.data_type, m.byte_order)][1]
+            byte_len = max(1, m.rows * m.cols * elem_sz)
+            a0 = max(0, m.address)
+            a1 = min(len(active_buf), len(ori_buf), a0 + byte_len)
+            if a1 <= a0 or active_buf[a0:a1] == ori_buf[a0:a1]:
+                continue
+        filtered.append(m)
+
+    sw_part = f"_{proj.ecu_info.sw_number}" if proj.ecu_info.sw_number else ""
+    safe_stem = (
+        "".join(c if c.isalnum() or c in "-_" else "_" for c in f"OpenOLS_{proj.name}{sw_part}")[:56]
+        or "openols_mappack"
+    )
+    if fmt == "kp":
+        payload = export_mappack_kp(filtered, project_name=proj.name, sw_number=proj.ecu_info.sw_number)
+        return Response(
+            content=payload,
+            media_type="application/octet-stream",
+            headers={"Content-Disposition": f'attachment; filename="{safe_stem}.kp"'},
+        )
+    if fmt == "csv":
+        cols = [c.strip() for c in csv_cols.split(",") if c.strip()]
+        payload = export_mappack_csv(filtered, columns=cols)
+        return Response(
+            content=payload,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{safe_stem}.csv"'},
+        )
     if fmt == "xdf":
-        payload = export_xdf(proj.maps, project_name=proj.name)
+        payload = export_xdf(filtered, project_name=proj.name)
         return Response(
             content=payload,
             media_type="application/xml",
             headers={"Content-Disposition": f'attachment; filename="{safe_stem}.xdf"'},
         )
-    payload = export_mappack_json(proj.maps, project_name=proj.name)
+    payload = export_mappack_json(filtered, project_name=proj.name)
     return Response(
         content=payload,
         media_type="application/json",

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import csv
+import gzip
+import io
 import json
 import re
 import uuid
@@ -38,20 +41,24 @@ def import_definitions_from_bytes(
     address_offset: int = 0,
     default_byte_order: ByteOrder = ByteOrder.LOHI,
 ) -> list[MapDefinition]:
-    """Universal dispatcher for .a2l, .dam, .xdf, and .json definition packs."""
+    """Universal dispatcher for .kp, .csv, .a2l, .dam, .dcm, .xdf, and .json definition packs."""
     ext = filename.lower().rsplit(".", 1)[-1] if "." in filename else ""
-    text = _decode_definition_text(raw_bytes)
-
-    if ext == "xdf" or "<XDFFORMAT" in text[:1000].upper():
-        maps = parse_xdf(text, default_byte_order=default_byte_order)
-    elif ext == "json" or text.lstrip().startswith(("{", "[")):
-        maps = parse_mappack_json(text)
-    elif ext == "dcm" or "KONSERVIERUNG_FORMAT" in text[:1000].upper():
-        maps = parse_inca_dcm(text, default_byte_order=default_byte_order)
-    elif ext == "dam" and "/begin CHARACTERISTIC" not in text:
-        maps = parse_damos_classic(text, default_byte_order=default_byte_order)
+    if ext == "kp" or raw_bytes.startswith(b"OPENOLS_KP_V1"):
+        maps = parse_mappack_kp(raw_bytes, default_byte_order=default_byte_order)
     else:
-        maps = parse_a2l(text, default_byte_order=default_byte_order)
+        text = _decode_definition_text(raw_bytes)
+        if ext == "xdf" or "<XDFFORMAT" in text[:1000].upper():
+            maps = parse_xdf(text, default_byte_order=default_byte_order)
+        elif ext == "json" or text.lstrip().startswith(("{", "[")):
+            maps = parse_mappack_json(text)
+        elif ext == "csv":
+            maps = parse_mappack_csv(text, default_byte_order=default_byte_order)
+        elif ext == "dcm" or "KONSERVIERUNG_FORMAT" in text[:1000].upper():
+            maps = parse_inca_dcm(text, default_byte_order=default_byte_order)
+        elif ext == "dam" and "/begin CHARACTERISTIC" not in text:
+            maps = parse_damos_classic(text, default_byte_order=default_byte_order)
+        else:
+            maps = parse_a2l(text, default_byte_order=default_byte_order)
 
     return normalize_map_addresses(
         maps,
@@ -903,6 +910,155 @@ def export_mappack_json(maps: list[MapDefinition], project_name: str = "OpenOLS 
         "maps": [m.model_dump() for m in maps],
     }
     return json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8")
+
+
+def export_mappack_kp(
+    maps: list[MapDefinition],
+    project_name: str = "OpenOLS MapPack",
+    sw_number: str = "",
+) -> bytes:
+    """Export a compact OpenOLS/WinOLS-style .kp Map Pack archive."""
+    payload = {
+        "format": "openols-kp-v1",
+        "project_name": project_name,
+        "sw_number": sw_number,
+        "maps": [m.model_dump() for m in maps],
+    }
+    raw_json = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    return b"OPENOLS_KP_V1\n" + gzip.compress(raw_json, compresslevel=6)
+
+
+def parse_mappack_kp(
+    raw_bytes: bytes, default_byte_order: ByteOrder = ByteOrder.LOHI
+) -> list[MapDefinition]:
+    """Import an OpenOLS .kp Map Pack (or plain JSON/gzipped JSON .kp)."""
+    data = raw_bytes
+    if data.startswith(b"OPENOLS_KP_V1\n"):
+        data = gzip.decompress(data[len(b"OPENOLS_KP_V1\n") :])
+    elif data.startswith(b"\x1f\x8b"):
+        try:
+            data = gzip.decompress(data)
+        except OSError:
+            pass
+
+    text = _decode_definition_text(data)
+    if text.lstrip().startswith(("{", "[")):
+        return parse_mappack_json(text)
+
+    # Best-effort fallback for text-embedded / CSV-like .kp exports
+    if "," in text and any(h in text[:300].lower() for h in ("address", "адрес", "name", "имя")):
+        return parse_mappack_csv(text, default_byte_order=default_byte_order)
+
+    raise ValueError(
+        "Этот бинарный файл WinOLS .kp использует закрытый проприетарный формат EVC. "
+        "Экспортируйте его в WinOLS как .CSV / .A2L / .DAM или используйте OpenOLS .kp."
+    )
+
+
+def export_mappack_csv(
+    maps: list[MapDefinition],
+    columns: list[str] | None = None,
+) -> bytes:
+    """Export WinOLS-style CSV map list with selectable columns (Address, Name, Id, Size, Comment, ...)."""
+    allowed = [
+        "address",
+        "name",
+        "id",
+        "size",
+        "comment",
+        "category",
+        "unit",
+        "data_type",
+        "factor",
+        "offset",
+    ]
+    selected = [c for c in (columns or ["address", "name", "id", "size", "comment"]) if c in allowed]
+    if not selected:
+        selected = ["address", "name", "id", "size", "comment"]
+
+    buf = io.StringIO()
+    writer = csv.writer(buf, delimiter=";")
+    writer.writerow(selected)
+    for m in maps:
+        row_map = {
+            "address": f"0x{m.address:06X}",
+            "name": m.name,
+            "id": m.signature_id or m.id,
+            "size": f"{m.cols}x{m.rows}",
+            "comment": m.comment or m.description,
+            "category": m.category,
+            "unit": m.unit,
+            "data_type": m.data_type.value,
+            "factor": str(m.formula.factor),
+            "offset": str(m.formula.offset),
+        }
+        writer.writerow([row_map[col] for col in selected])
+    return ("\ufeff" + buf.getvalue()).encode("utf-8")
+
+
+def parse_mappack_csv(
+    text: str, default_byte_order: ByteOrder = ByteOrder.LOHI
+) -> list[MapDefinition]:
+    """Import or update a map list from WinOLS/OpenOLS CSV (delimiter ';' or ',')."""
+    sample = text[:2048]
+    delim = ";" if sample.count(";") >= sample.count(",") else ","
+    reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")), delimiter=delim)
+    maps: list[MapDefinition] = []
+    if not reader.fieldnames:
+        return maps
+
+    for row in reader:
+        norm = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
+        addr_raw = norm.get("address") or norm.get("адрес") or norm.get("start address") or ""
+        addr_clean = addr_raw.replace("0x", "").replace("0X", "").replace("$", "").strip()
+        if not addr_clean:
+            continue
+        try:
+            addr = int(addr_clean, 16)
+        except ValueError:
+            continue
+
+        name = norm.get("name") or norm.get("имя") or f"Map @ 0x{addr:05X}"
+        sig_id = norm.get("id") or norm.get("idname") or ""
+        comment = norm.get("comment") or norm.get("комментарий") or norm.get("description") or ""
+        category = norm.get("category") or norm.get("folder") or norm.get("папка") or _infer_category_from_name(name)
+        unit = norm.get("unit") or norm.get("ед.изм.") or ""
+
+        cols, rows = 1, 1
+        size_raw = norm.get("size") or norm.get("размер") or ""
+        m_sz = re.search(r"(\d+)\s*[xX×*]\s*(\d+)", size_raw)
+        if m_sz:
+            cols = max(1, int(m_sz.group(1)))
+            rows = max(1, int(m_sz.group(2)))
+
+        dt_str = (norm.get("data_type") or "u16").lower()
+        dtype = DataType(dt_str) if dt_str in {d.value for d in DataType} else DataType.U16
+        factor = float(norm["factor"].replace(",", ".")) if norm.get("factor") and _is_float(norm["factor"].replace(",", ".")) else 1.0
+        offset = float(norm["offset"].replace(",", ".")) if norm.get("offset") and _is_float(norm["offset"].replace(",", ".")) else 0.0
+        dims: int = 1 if (rows == 1 and cols == 1) else (2 if (rows == 1 or cols == 1) else 3)
+
+        maps.append(
+            MapDefinition(
+                id=f"csv_{uuid.uuid4().hex[:8]}",
+                name=name,
+                category=category,
+                description=comment,
+                comment=comment,
+                signature_id=sig_id,
+                unit=unit,
+                dimensions=1 if dims == 1 else (2 if dims == 2 else 3),
+                address=addr,
+                rows=rows,
+                cols=cols,
+                data_type=dtype,
+                byte_order=default_byte_order,
+                formula=FormulaSpec(factor=factor, offset=offset, precision=2),
+                x_axis=AxisDefinition(name="X", length=cols, source=AxisSource.INDEX),
+                y_axis=AxisDefinition(name="Y", length=rows, source=AxisSource.INDEX),
+                source="damos",
+            )
+        )
+    return maps
 
 
 # ============================================================================

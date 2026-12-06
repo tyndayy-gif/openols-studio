@@ -30,11 +30,14 @@ function parseHexAddr(raw: string): number {
 }
 
 /* ============================================================================
- * 1. Импорт и экспорт баз описаний (.A2L / Damos .DAM / TunerPro .XDF / .JSON)
+ * 1. Импорт и экспорт Map Pack (.KP / .CSV / .A2L / Damos .DAM / .XDF / .JSON)
+ *    По видео Academy ChipTuning «Все о WinOls. Карты и mappack»
  * ============================================================================ */
 interface DefinitionsModalProps {
   projectId: string;
   samplesDir?: string;
+  initialFile?: File | null;
+  selectedMapId?: string | null;
   onImported: (maps: MapDefinition[]) => void;
   onClose: () => void;
 }
@@ -42,20 +45,46 @@ interface DefinitionsModalProps {
 export const DefinitionsModal: React.FC<DefinitionsModalProps> = ({
   projectId,
   samplesDir,
+  initialFile = null,
+  selectedMapId = null,
   onImported,
   onClose,
 }) => {
   const fileRef = useRef<HTMLInputElement | null>(null);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(initialFile);
   const [offsetText, setOffsetText] = useState<string>('0x0');
+  const [namePrefix, setNamePrefix] = useState<string>('');
+  const [avoidDuplicates, setAvoidDuplicates] = useState<boolean>(true);
+  const [ignoreAxis, setIgnoreAxis] = useState<boolean>(false);
+  const [ignoreTexts, setIgnoreTexts] = useState<boolean>(false);
   const [replaceExisting, setReplaceExisting] = useState<boolean>(false);
+
+  // WinOLS "Export maps" options
+  const [exportScope, setExportScope] = useState<'all' | 'modified' | 'selected'>('all');
+  const [inc1d, setInc1d] = useState<boolean>(true);
+  const [inc2d, setInc2d] = useState<boolean>(true);
+  const [inc3d, setInc3d] = useState<boolean>(true);
+  const [csvCols, setCsvCols] = useState<Record<string, boolean>>({
+    address: true,
+    name: true,
+    id: true,
+    size: true,
+    comment: true,
+    category: false,
+    unit: false,
+  });
+
   const [busy, setBusy] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
+
+  useEffect(() => {
+    if (initialFile) setSelectedFile(initialFile);
+  }, [initialFile]);
 
   const handleImport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFile) {
-      setErrorMsg('Выберите файл описания (.a2l, .dam, .xdf или .json).');
+      setErrorMsg('Выберите файл описания (.kp, .csv, .a2l, .dam, .xdf, .dcm или .json).');
       return;
     }
     const parsedOffset = parseSignedHexOrDec(offsetText);
@@ -66,7 +95,12 @@ export const DefinitionsModal: React.FC<DefinitionsModalProps> = ({
     setBusy(true);
     setErrorMsg('');
     try {
-      const maps = await api.importDefinitions(projectId, selectedFile, parsedOffset, replaceExisting);
+      const maps = await api.importDefinitions(projectId, selectedFile, parsedOffset, replaceExisting, {
+        namePrefix,
+        avoidDuplicates,
+        ignoreAxis,
+        ignoreTexts,
+      });
       onImported(maps);
       onClose();
     } catch (err) {
@@ -76,21 +110,34 @@ export const DefinitionsModal: React.FC<DefinitionsModalProps> = ({
     }
   };
 
+  const activeCsvCols = Object.entries(csvCols)
+    .filter(([, checked]) => checked)
+    .map(([col]) => col);
+
+  const exportOpts = {
+    scope: exportScope,
+    selectedIds: exportScope === 'selected' && selectedMapId ? [selectedMapId] : [],
+    include1d: inc1d,
+    include2d: inc2d,
+    include3d: inc3d,
+    csvCols: activeCsvCols,
+  };
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card wide" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header-row">
-          <h3>Базы описаний калибровок: ASAM A2L • Damos • TunerPro XDF • MapPack</h3>
+          <h3>Map Pack (.KP / .CSV) • ASAM A2L • Damos (.DAM) • TunerPro (.XDF)</h3>
           <button className="btn-secondary" onClick={onClose}>
             ✕ Закрыть
           </button>
         </div>
 
         <p className="muted-note">
-          Поддерживается импорт промышленных файлов <code>.A2L</code> (включая <code>RAT_FUNC</code>,{' '}
-          <code>LINEAR</code>, <code>COM_AXIS / STD_AXIS / FIX_AXIS</code>), классических{' '}
-          <code>Damos (.DAM)</code>, <code>TunerPro (.XDF)</code> и <code>MapPack (.JSON)</code>. При
-          адаптации дамоса от соседнего софта укажите смещение <code>±Address Offset</code>.
+          Поддерживается экспорт и импорт <code>Map Pack (.KP)</code>, списков карт <code>.CSV</code>,
+          промышленных <code>.A2L</code>, <code>Damos (.DAM)</code>, <code>INCA .DCM</code>,{' '}
+          <code>TunerPro (.XDF)</code> и <code>.JSON</code>. Файл <code>.KP / .A2L / .CSV</code> можно
+          также просто <strong>перетащить мышью (Drag &amp; Drop)</strong> прямо в окно проекта.
         </p>
 
         {samplesDir && (
@@ -102,12 +149,24 @@ export const DefinitionsModal: React.FC<DefinitionsModalProps> = ({
 
         {errorMsg && <div className="error-banner">{errorMsg}</div>}
 
-        <form onSubmit={handleImport} className="modal-section-box">
-          <h4>Импорт описаний карт в проект</h4>
+        <form
+          onSubmit={handleImport}
+          className="modal-section-box"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            const f = e.dataTransfer.files?.[0];
+            if (f) {
+              setSelectedFile(f);
+              setErrorMsg('');
+            }
+          }}
+        >
+          <h4>Импорт Map Pack / Damos / CSV (как в WinOLS)</h4>
           <input
             ref={fileRef}
             type="file"
-            accept=".a2l,.dam,.damos,.dcm,.txt,.xdf,.xml,.json"
+            accept=".kp,.csv,.a2l,.dam,.damos,.dcm,.txt,.xdf,.xml,.json"
             style={{ display: 'none' }}
             onChange={(e) => {
               const f = e.target.files?.[0] ?? null;
@@ -122,16 +181,18 @@ export const DefinitionsModal: React.FC<DefinitionsModalProps> = ({
               className="btn-secondary"
               onClick={() => fileRef.current?.click()}
             >
-              Выбрать файл (.A2L / .DAM / .XDF / INCA .DCM / .JSON)...
+              Выбрать файл (.KP / .CSV / .A2L / .DAM / .XDF / .JSON)...
             </button>
             <span className="mono-badge">
-              {selectedFile ? `${selectedFile.name} (${(selectedFile.size / 1024).toFixed(1)} KB)` : 'Файл не выбран'}
+              {selectedFile
+                ? `${selectedFile.name} (${(selectedFile.size / 1024).toFixed(1)} KB)`
+                : 'Перетащите файл сюда или выберите кнопкой'}
             </span>
           </div>
 
           <div className="form-grid" style={{ marginTop: 10 }}>
             <label className="form-field">
-              <span>Сдвиг адресов (±Offset, HEX или DEC):</span>
+              <span>Сдвиг адресов (Offset, HEX или DEC):</span>
               <input
                 className="input-ctrl mono"
                 value={offsetText}
@@ -140,45 +201,178 @@ export const DefinitionsModal: React.FC<DefinitionsModalProps> = ({
               />
             </label>
 
-            <label className="form-field" style={{ justifyContent: 'flex-end' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', paddingBottom: 6 }}>
+            <label className="form-field">
+              <span>Префикс имени (Prefix, опционально):</span>
+              <input
+                className="input-ctrl"
+                value={namePrefix}
+                onChange={(e) => setNamePrefix(e.target.value)}
+                placeholder="например: Imported_"
+              />
+            </label>
+          </div>
+
+          <div className="form-grid" style={{ marginTop: 8 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <label className="winols-chk">
                 <input
                   type="checkbox"
-                  checked={replaceExisting}
-                  onChange={(e) => setReplaceExisting(e.target.checked)}
+                  checked={avoidDuplicates}
+                  onChange={(e) => setAvoidDuplicates(e.target.checked)}
                 />
-                Заменить текущие карты проекта (иначе — добавить новые)
-              </span>
+                <span>Избегать дубликатов (Avoid duplicates)</span>
+              </label>
+              <div style={{ display: 'flex', gap: 14, paddingLeft: 22 }}>
+                <label className="winols-chk" style={{ opacity: avoidDuplicates ? 1 : 0.5 }}>
+                  <input
+                    type="checkbox"
+                    disabled={!avoidDuplicates}
+                    checked={ignoreAxis}
+                    onChange={(e) => setIgnoreAxis(e.target.checked)}
+                  />
+                  <span>Игнорировать оси (Ignore axis)</span>
+                </label>
+                <label className="winols-chk" style={{ opacity: avoidDuplicates ? 1 : 0.5 }}>
+                  <input
+                    type="checkbox"
+                    disabled={!avoidDuplicates}
+                    checked={ignoreTexts}
+                    onChange={(e) => setIgnoreTexts(e.target.checked)}
+                  />
+                  <span>Игнорировать тексты (Ignore texts)</span>
+                </label>
+              </div>
+            </div>
+
+            <label className="winols-chk" style={{ alignSelf: 'center' }}>
+              <input
+                type="checkbox"
+                checked={replaceExisting}
+                onChange={(e) => setReplaceExisting(e.target.checked)}
+              />
+              <span>Заменить текущие карты проекта (иначе — добавить)</span>
             </label>
           </div>
 
           <div className="modal-actions">
             <button type="submit" className="btn-primary" disabled={busy || !selectedFile}>
-              {busy ? 'Импорт и разбор...' : 'Импортировать карты'}
+              {busy ? 'Импорт и разбор...' : 'Импортировать Map Pack'}
             </button>
           </div>
         </form>
 
         <div className="modal-section-box">
-          <h4>Экспорт текущего дерева карт (MapPack)</h4>
-          <p className="muted-note" style={{ marginBottom: 10 }}>
-            Выгрузите найденные сканером или созданные вручную карты для повторного использования в
-            TunerPro или других проектах OpenOLS Studio.
-          </p>
+          <h4>Экспорт Map Pack / Списка карт (как в WinOLS «Export maps»)</h4>
+          <div className="form-grid" style={{ marginBottom: 10 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <span style={{ fontSize: 11.5, color: '#94a3b8', fontWeight: 600 }}>
+                Какие карты экспортировать:
+              </span>
+              <label className="winols-chk">
+                <input
+                  type="radio"
+                  name="exp-scope"
+                  checked={exportScope === 'all'}
+                  onChange={() => setExportScope('all')}
+                />
+                <span>Все карты (All maps)</span>
+              </label>
+              <label className="winols-chk">
+                <input
+                  type="radio"
+                  name="exp-scope"
+                  checked={exportScope === 'modified'}
+                  onChange={() => setExportScope('modified')}
+                />
+                <span>Только с изменениями (All maps that contain changes)</span>
+              </label>
+              <label className="winols-chk" style={{ opacity: selectedMapId ? 1 : 0.5 }}>
+                <input
+                  type="radio"
+                  name="exp-scope"
+                  disabled={!selectedMapId}
+                  checked={exportScope === 'selected'}
+                  onChange={() => setExportScope('selected')}
+                />
+                <span>Только выбранная карта (Selected map)</span>
+              </label>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <span style={{ fontSize: 11.5, color: '#94a3b8', fontWeight: 600 }}>
+                Типы карт (Map types):
+              </span>
+              <label className="winols-chk">
+                <input type="checkbox" checked={inc1d} onChange={(e) => setInc1d(e.target.checked)} />
+                <span>Одиночные значения (1D / Single values)</span>
+              </label>
+              <label className="winols-chk">
+                <input type="checkbox" checked={inc2d} onChange={(e) => setInc2d(e.target.checked)} />
+                <span>Одномерные кривые (2D / One-dimensional)</span>
+              </label>
+              <label className="winols-chk">
+                <input type="checkbox" checked={inc3d} onChange={(e) => setInc3d(e.target.checked)} />
+                <span>Двумерные таблицы (3D / Two-dimensional)</span>
+              </label>
+            </div>
+          </div>
+
+          <div style={{ marginBottom: 10 }}>
+            <span style={{ fontSize: 11.5, color: '#94a3b8', fontWeight: 600, display: 'block', marginBottom: 4 }}>
+              Колонки (только для CSV):
+            </span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+              {(
+                [
+                  ['address', 'Address'],
+                  ['name', 'Name'],
+                  ['id', 'Id'],
+                  ['size', 'Size'],
+                  ['comment', 'Comment'],
+                  ['category', 'Folder'],
+                  ['unit', 'Unit'],
+                ] as const
+              ).map(([key, label]) => (
+                <label key={key} className="winols-chk">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(csvCols[key])}
+                    onChange={(e) => setCsvCols((prev) => ({ ...prev, [key]: e.target.checked }))}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
           <div className="toolbar-group">
             <a
-              className="btn btn-secondary"
-              href={api.getExportDefsUrl(projectId, 'xdf')}
+              className="btn btn-primary"
+              href={api.getExportDefsUrl(projectId, 'kp', exportOpts)}
               download
             >
-              ⬇ Экспорт в TunerPro (.XDF)
+              ⬇ Экспорт Map Pack (.KP)
             </a>
             <a
               className="btn btn-secondary"
-              href={api.getExportDefsUrl(projectId, 'json')}
+              href={api.getExportDefsUrl(projectId, 'csv', exportOpts)}
               download
             >
-              ⬇ Экспорт в OpenOLS MapPack (.JSON)
+              ⬇ Список карт (.CSV)
+            </a>
+            <a
+              className="btn btn-secondary"
+              href={api.getExportDefsUrl(projectId, 'xdf', exportOpts)}
+              download
+            >
+              ⬇ TunerPro (.XDF)
+            </a>
+            <a
+              className="btn btn-secondary"
+              href={api.getExportDefsUrl(projectId, 'json', exportOpts)}
+              download
+            >
+              ⬇ MapPack (.JSON)
             </a>
           </div>
         </div>

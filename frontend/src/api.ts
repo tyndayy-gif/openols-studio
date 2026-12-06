@@ -297,12 +297,22 @@ export const api = {
     projectId: string,
     file: File,
     addressOffset = 0,
-    replaceExisting = false
+    replaceExisting = false,
+    options?: {
+      namePrefix?: string;
+      avoidDuplicates?: boolean;
+      ignoreAxis?: boolean;
+      ignoreTexts?: boolean;
+    }
   ) => {
     const fd = new FormData();
     fd.append('file', file);
     fd.append('address_offset', String(addressOffset));
     fd.append('replace_existing', String(replaceExisting));
+    fd.append('name_prefix', options?.namePrefix ?? '');
+    fd.append('avoid_duplicates', String(options?.avoidDuplicates ?? true));
+    fd.append('ignore_axis', String(options?.ignoreAxis ?? false));
+    fd.append('ignore_texts', String(options?.ignoreTexts ?? false));
     return requestJson<MapDefinition[]>(`/projects/${projectId}/import-definitions`, {
       method: 'POST',
       body: fd,
@@ -416,8 +426,29 @@ export const api = {
   getExportUrl: (projectId: string, fmt: 'bin' | 'hex' | 's19', autoFixChecksums = true) =>
     `${API_BASE}/projects/${projectId}/export?fmt=${fmt}&auto_fix_checksums=${autoFixChecksums}`,
 
-  getExportDefsUrl: (projectId: string, fmt: 'xdf' | 'json') =>
-    `${API_BASE}/projects/${projectId}/export-definitions?fmt=${fmt}`,
+  getExportDefsUrl: (
+    projectId: string,
+    fmt: 'kp' | 'csv' | 'xdf' | 'json',
+    opts?: {
+      scope?: 'all' | 'modified' | 'selected';
+      selectedIds?: string[];
+      include1d?: boolean;
+      include2d?: boolean;
+      include3d?: boolean;
+      csvCols?: string[];
+    }
+  ) => {
+    const params = new URLSearchParams({ fmt });
+    if (opts?.scope) params.set('scope', opts.scope);
+    if (opts?.selectedIds && opts.selectedIds.length > 0) {
+      params.set('selected_ids', opts.selectedIds.join(','));
+    }
+    if (opts?.include1d !== undefined) params.set('include_1d', String(opts.include1d));
+    if (opts?.include2d !== undefined) params.set('include_2d', String(opts.include2d));
+    if (opts?.include3d !== undefined) params.set('include_3d', String(opts.include3d));
+    if (opts?.csvCols && opts.csvCols.length > 0) params.set('csv_cols', opts.csvCols.join(','));
+    return `${API_BASE}/projects/${projectId}/export-definitions?${params.toString()}`;
+  },
 
   getProjectsExportUrl: (fmt: 'csv' | 'json') =>
     `${API_BASE}/projects-export?fmt=${fmt}`,

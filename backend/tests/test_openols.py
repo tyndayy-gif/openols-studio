@@ -471,3 +471,53 @@ def test_checksum_preset_match_to_ecu() -> None:
 
     generic = match_presets_to_ecu("UNKNOWN", "UNKNOWN")
     assert len(generic) == 0
+
+
+def test_mappack_kp_and_csv_roundtrip() -> None:
+    client = TestClient(app)
+    r_demo = client.post("/api/projects/demo?load_a2l_definitions=true")
+    assert r_demo.status_code == 200
+    pid = r_demo.json()["id"]
+    try:
+        orig_maps = client.get(f"/api/projects/{pid}/maps").json()
+        assert len(orig_maps) >= 5
+
+        # 1. Export full .kp Map Pack
+        r_kp = client.get(f"/api/projects/{pid}/export-definitions?fmt=kp&scope=all")
+        assert r_kp.status_code == 200
+        assert r_kp.content.startswith(b"OPENOLS_KP_V1\n")
+
+        # 2. Export .csv map list with custom WinOLS columns
+        r_csv = client.get(
+            f"/api/projects/{pid}/export-definitions?fmt=csv&csv_cols=address,name,id,size,comment"
+        )
+        assert r_csv.status_code == 200
+        assert "address;name;id;size;comment" in r_csv.content.decode("utf-8-sig").splitlines()[0]
+
+        # 3. Re-import .kp with prefix & avoid_duplicates=False (adds prefixed copies)
+        r_imp = client.post(
+            f"/api/projects/{pid}/import-definitions",
+            files={"file": ("demo.kp", r_kp.content, "application/octet-stream")},
+            data={
+                "address_offset": "0",
+                "replace_existing": "false",
+                "name_prefix": "Imported_",
+                "avoid_duplicates": "true",
+                "ignore_axis": "false",
+                "ignore_texts": "false",
+            },
+        )
+        assert r_imp.status_code == 200, r_imp.text
+        after_maps = r_imp.json()
+        assert any(m["name"].startswith("Imported_") for m in after_maps)
+
+        # 4. Re-import .csv replacing existing
+        r_imp_csv = client.post(
+            f"/api/projects/{pid}/import-definitions",
+            files={"file": ("maps.csv", r_csv.content, "text/csv")},
+            data={"replace_existing": "true"},
+        )
+        assert r_imp_csv.status_code == 200, r_imp_csv.text
+        assert len(r_imp_csv.json()) == len(orig_maps)
+    finally:
+        client.delete(f"/api/projects/{pid}")

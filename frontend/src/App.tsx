@@ -103,6 +103,8 @@ export const App: React.FC = () => {
   const [collapsedCats, setCollapsedCats] = useState<Record<string, boolean>>({});
 
   const [defsModalOpen, setDefsModalOpen] = useState<boolean>(false);
+  const [droppedDefsFile, setDroppedDefsFile] = useState<File | null>(null);
+  const [globalDragActive, setGlobalDragActive] = useState<boolean>(false);
   const [csModalOpen, setCsModalOpen] = useState<boolean>(false);
   const [exportModalOpen, setExportModalOpen] = useState<boolean>(false);
   const [searchModalOpen, setSearchModalOpen] = useState<boolean>(false);
@@ -392,8 +394,65 @@ export const App: React.FC = () => {
     (v) => v.id === activeProject.active_version_id
   );
 
+  const handleGlobalDrop = async (ev: React.DragEvent<HTMLDivElement>) => {
+    ev.preventDefault();
+    setGlobalDragActive(false);
+    const f = ev.dataTransfer.files?.[0];
+    if (!f) return;
+    const ext = f.name.toLowerCase().split('.').pop() || '';
+    const mapPackExts = new Set(['kp', 'csv', 'a2l', 'dam', 'damos', 'dcm', 'xdf', 'xml', 'json']);
+    if (mapPackExts.has(ext) && activeProject) {
+      setDroppedDefsFile(f);
+      setDefsModalOpen(true);
+      setStatusMsg(`Загружен Map Pack «${f.name}» — подтвердите параметры импорта.`);
+      return;
+    }
+    setIsBusy(true);
+    setStatusMsg(`Открытие перетащенного файла прошивки: ${f.name}...`);
+    try {
+      const created = await api.uploadProject(f, f.name.replace(/\.[^.]+$/, ''), true);
+      await loadProjectFull(created.id, false);
+    } catch (err: unknown) {
+      setStatusMsg(`Ошибка открытия файла: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
   return (
-    <div className="app-shell">
+    <div
+      className="app-shell"
+      onDragOver={(ev) => {
+        if (ev.dataTransfer.types.includes('Files')) {
+          ev.preventDefault();
+          if (!globalDragActive) setGlobalDragActive(true);
+        }
+      }}
+      onDragLeave={(ev) => {
+        if (ev.currentTarget === ev.target) setGlobalDragActive(false);
+      }}
+      onDrop={(ev) => void handleGlobalDrop(ev)}
+    >
+      {globalDragActive && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9998,
+            background: 'rgba(15, 23, 42, 0.82)',
+            border: '3px dashed #38bdf8',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            pointerEvents: 'none',
+            fontSize: 18,
+            fontWeight: 700,
+            color: '#e0f2fe',
+          }}
+        >
+          Отпустите файл Map Pack (.kp / .csv / .a2l / .dam / .xdf) для импорта в проект или прошивку (.bin / .hex / .s19)
+        </div>
+      )}
       <input
         ref={fileUploadRef}
         type="file"
@@ -1061,8 +1120,13 @@ export const App: React.FC = () => {
         <DefinitionsModal
           projectId={activeProject.id}
           samplesDir={samplesDir}
+          initialFile={droppedDefsFile}
+          selectedMapId={selectedMapId}
           onImported={() => void loadProjectFull(activeProject.id, true)}
-          onClose={() => setDefsModalOpen(false)}
+          onClose={() => {
+            setDefsModalOpen(false);
+            setDroppedDefsFile(null);
+          }}
         />
       )}
 
