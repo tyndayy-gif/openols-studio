@@ -2207,3 +2207,292 @@ code,
   border: 1.5px solid #38bdf8;
   background: rgba(56, 189, 248, 0.22);
 }
+
+
+/* ============================================================================
+ * WinOLS «Свойство для...» (5-tab Draggable Map Properties + Context Menu)
+ * ============================================================================ */
+.winols-props-backdrop {
+  background: rgba(2, 6, 23, 0.45);
+}
+
+.winols-props-window {
+  width: 560px;
+  max-width: 96vw;
+  max-height: 92vh;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #3b82f6;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+}
+
+.winols-props-titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: linear-gradient(90deg, #1d4ed8, #1e3a8a);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: move;
+  user-select: none;
+}
+
+.winols-close-x {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #fff;
+  border-radius: 4px;
+  width: 24px;
+  height: 22px;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.winols-close-x:hover {
+  background: #dc2626;
+  border-color: #ef4444;
+}
+
+.winols-props-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 6px 10px 0;
+  background: #0f172a;
+  border-bottom: 1px solid #334155;
+}
+
+.winols-tab-btn {
+  padding: 5px 12px;
+  font-size: 12px;
+  background: #1e293b;
+  color: #cbd5e1;
+  border: 1px solid #334155;
+  border-bottom: none;
+  border-radius: 5px 5px 0 0;
+  cursor: pointer;
+}
+
+.winols-tab-btn.active {
+  background: #172033;
+  color: #38bdf8;
+  font-weight: 600;
+  border-color: #3b82f6;
+  position: relative;
+  top: 1px;
+}
+
+.winols-props-body {
+  padding: 12px 14px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.winols-prop-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.winols-prop-row {
+  display: grid;
+  grid-template-columns: 155px 1fr;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.winols-prop-row > label {
+  color: #cbd5e1;
+  font-weight: 500;
+  text-align: left;
+}
+
+.winols-inline-pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+}
+
+.winols-sub-lbl {
+  color: #94a3b8;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.winols-addr-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.winols-addr-group .input-ctrl {
+  width: 112px;
+}
+
+.winols-chk-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 12px;
+  padding-top: 2px;
+}
+
+.winols-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #e2e8f0;
+  cursor: pointer;
+  user-select: none;
+}
+
+.winols-formula-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid #334155;
+  border-radius: 6px;
+}
+
+.winols-formula-flags {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.winols-fraction {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.winols-frac-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 96px;
+}
+
+.winols-frac-stack .input-ctrl {
+  width: 100%;
+  text-align: center;
+  padding: 2px 6px;
+}
+
+.winols-frac-bar {
+  width: 100%;
+  height: 1px;
+  background: #94a3b8;
+}
+
+.winols-preset-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 42px);
+  gap: 4px;
+}
+
+.winols-preset-pad .btn-mini {
+  padding: 3px 4px;
+  text-align: center;
+  font-weight: 600;
+}
+
+.winols-tools-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.winols-help-box {
+  padding: 8px 10px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  background: rgba(30, 58, 138, 0.35);
+  border: 1px solid #3b82f6;
+  border-radius: 6px;
+  color: #dbeafe;
+}
+
+.winols-props-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 8px;
+  margin-top: 4px;
+  border-top: 1px solid #334155;
+}
+
+.winols-context-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 240px;
+  background: #0f172a;
+  border: 1px solid #475569;
+  border-radius: 6px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.7);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.winols-context-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  padding: 6px 10px;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  color: #e2e8f0;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.winols-context-menu button:hover {
+  background: #1d4ed8;
+  color: #fff;
+}
+
+.winols-context-menu button.accent {
+  font-weight: 600;
+  color: #38bdf8;
+}
+
+.winols-context-menu button.accent:hover {
+  color: #fff;
+}
+
+.winols-context-menu kbd {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.winols-context-menu button:hover kbd {
+  color: #dbeafe;
+}
+
+.winols-ctx-sep {
+  height: 1px;
+  background: #334155;
+  margin: 3px 4px;
+}

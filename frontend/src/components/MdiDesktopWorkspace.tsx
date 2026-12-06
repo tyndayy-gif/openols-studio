@@ -86,6 +86,18 @@ const MdiMapWindowBody: React.FC<{
   const [dragging, setDragging] = useState<boolean>(false);
   const [editingCell, setEditingCell] = useState<[number, number] | null>(null);
   const [editVal, setEditVal] = useState<string>('');
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const close = () => setCtxMenu(null);
+    window.addEventListener('click', close);
+    window.addEventListener('scroll', close, true);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('scroll', close, true);
+    };
+  }, [ctxMenu]);
 
   useEffect(() => {
     let cancelled = false;
@@ -270,15 +282,75 @@ const MdiMapWindowBody: React.FC<{
           <button className="mdi-tiny-btn" onClick={() => onJumpHex(mapDef.address)}>
             Hex
           </button>
-          <button className="mdi-tiny-btn" onClick={() => onEditProperties(mapDef)}>
-            ⚙
+          <button
+            className="mdi-tiny-btn"
+            onClick={() => onEditProperties(mapDef)}
+            title="Свойства карты (Alt+Enter)"
+          >
+            ⚙ Свойства
           </button>
         </div>
       </div>
 
       {/* Content according to WinOLS bottom tab [Text | 2d | 3d] */}
       {win.subView === 'text' && (
-        <div className="winols-matrix-canvas">
+        <div
+          className="winols-matrix-canvas"
+          onContextMenu={(ev) => {
+            ev.preventDefault();
+            setCtxMenu({ x: ev.clientX, y: ev.clientY });
+          }}
+        >
+          {ctxMenu && (
+            <div
+              className="winols-context-menu"
+              style={{ left: ctxMenu.x, top: ctxMenu.y }}
+              onClick={(ev) => ev.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(`0x${mapDef.address.toString(16).toUpperCase()}`).catch(() => {});
+                  setCtxMenu(null);
+                }}
+              >
+                <span>Копировать адрес (0x{mapDef.address.toString(16).toUpperCase()})</span>
+                <kbd>Ctrl+Shift+C</kbd>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  localStorage.setItem('openols_map_props_clipboard_v1', JSON.stringify(mapDef));
+                  setCtxMenu(null);
+                }}
+              >
+                <span>Копировать свойства карты</span>
+                <kbd>Ctrl+Alt+C</kbd>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onJumpHex(mapDef.address);
+                  setCtxMenu(null);
+                }}
+              >
+                <span>Перейти в Hex-дамп</span>
+                <kbd>Hex</kbd>
+              </button>
+              <div className="winols-ctx-sep" />
+              <button
+                type="button"
+                className="accent"
+                onClick={() => {
+                  setCtxMenu(null);
+                  onEditProperties(mapDef);
+                }}
+              >
+                <span>⚙ Свойства...</span>
+                <kbd>Alt+Enter</kbd>
+              </button>
+            </div>
+          )}
           <div className="winols-map-header-line">
             {mapDef.name} ({mapDef.x_axis.name}
             {mapDef.dimensions === 3 ? `, ${mapDef.y_axis.name}` : ''})/{mapDef.unit || '-'}
@@ -377,6 +449,11 @@ const MdiMapWindowBody: React.FC<{
                         {xv.toFixed(mapDef.x_axis.formula.precision)}
                       </th>
                     ))}
+                    {mapDef.right_panel !== 'none' && (
+                      <th className="w-axis-x" style={{ minWidth: 52 }} title="Правая сторона: Диаграммы (WinOLS)">
+                        ▤
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -405,9 +482,23 @@ const MdiMapWindowBody: React.FC<{
                           ci <= selCells.c1;
 
                         let txt = pv.toFixed(prec);
-                        if (dispMode === 'raw') txt = String(Math.round(rv));
-                        else if (dispMode === 'delta') txt = (dv > 0 ? '+' : '') + dv.toFixed(prec);
-                        else if (dispMode === 'percent') txt = (pct > 0 ? '+' : '') + pct.toFixed(1) + '%';
+                        if (mapDef.number_format === 'hex') {
+                          const bits = mapDef.data_type === 'u8' || mapDef.data_type === 'i8' ? 2 : mapDef.data_type === 'u16' || mapDef.data_type === 'i16' ? 4 : 8;
+                          const mask = bits === 2 ? 0xff : bits === 4 ? 0xffff : 0xffffffff;
+                          txt = ((Math.round(rv) & mask) >>> 0).toString(16).toUpperCase().padStart(bits, '0');
+                        } else if (mapDef.number_format === 'binary') {
+                          const bits = mapDef.data_type === 'u8' || mapDef.data_type === 'i8' ? 8 : 16;
+                          const mask = bits === 8 ? 0xff : 0xffff;
+                          txt = ((Math.round(rv) & mask) >>> 0).toString(2).padStart(bits, '0');
+                        } else if (dispMode === 'raw') {
+                          txt = String(Math.round(rv));
+                        } else if (dispMode === 'delta' || mapDef.show_diff) {
+                          txt = (dv > 0 ? '+' : '') + dv.toFixed(prec);
+                        } else if (dispMode === 'percent' || mapDef.show_percent) {
+                          txt = (pct > 0 ? '+' : '') + pct.toFixed(1) + '%';
+                        } else if (mapDef.show_orig) {
+                          txt = payload.ori_phys_matrix[ri][ci].toFixed(prec);
+                        }
 
                         const norm = (pv - stats.min) / (stats.max - stats.min);
                         const bgStyle = phosphorTheme
@@ -459,6 +550,26 @@ const MdiMapWindowBody: React.FC<{
                           </td>
                         );
                       })}
+                      {mapDef.right_panel !== 'none' && (() => {
+                        const rowAvg = row.reduce((a, b) => a + b, 0) / Math.max(1, row.length);
+                        const span = Math.max(1e-6, stats.max - stats.min);
+                        const pctBar = Math.max(4, Math.min(100, Math.round(((rowAvg - stats.min) / span) * 100)));
+                        return (
+                          <td
+                            style={{ padding: '1px 3px', background: '#05080d', minWidth: 52 }}
+                            title={`Среднее по строке: ${rowAvg.toFixed(prec)} ${mapDef.unit}`}
+                          >
+                            <div
+                              style={{
+                                height: 10,
+                                width: `${pctBar}%`,
+                                background: phosphorTheme ? '#22c55e' : '#38bdf8',
+                                borderRadius: 1,
+                              }}
+                            />
+                          </td>
+                        );
+                      })()}
                     </tr>
                   ))}
                 </tbody>

@@ -41,12 +41,16 @@ from .definitions import export_mappack_json, export_xdf, import_definitions_fro
 from .demo_generator import build_demo_edc15_bundle
 from .map_scanner import scan_firmware_maps
 from .models import (
+    BatchMathRequest,
+    BatchMapMathTarget,
+    BatchMathResult,
     ByteOrder,
     ChecksumBlockResult,
     CustomChecksumRange,
     DataType,
     DetailedDiffZone,
     FirmwareVersionInfo,
+    MapCopyValuesRequest,
     MapDataPayload,
     MapDefinition,
     MapUpdateRequest,
@@ -814,6 +818,52 @@ def apply_map_math(project_id: str, map_id: str, req: MathOperationRequest) -> M
     apply_math_to_map(proj.active_buffer, proj.ori_buffer, m, req)
     proj.flush_version_binary()
     return build_map_payload(bytes(proj.active_buffer), proj.ori_buffer, m)
+
+
+@app.post("/api/projects/{project_id}/maps/batch-math", response_model=list[BatchMathResult])
+def batch_map_math(project_id: str, req: BatchMathRequest) -> list[BatchMathResult]:
+    """Apply one math operation to several maps at once (WinOLS-style batch)."""
+    proj = _require_project(project_id)
+    _ensure_editable_version(proj)
+    proj.push_undo_snapshot()
+    results: list[BatchMathResult] = []
+    targets = req.targets if req.targets else [BatchMapMathTarget(map_id=m.id) for m in proj.maps]
+    for t in targets:
+        m = _find_map(proj, t.map_id)
+        merged = MathOperationRequest(
+            operation=req.operation,
+            value=t.value if t.value is not None else req.value,
+            cells=t.cells if t.cells is not None else list(req.cells),
+            sync_duplicates=req.sync_duplicates,
+        )
+        apply_math_to_map(proj.active_buffer, proj.ori_buffer, m, merged)
+        modified = build_map_payload(bytes(proj.active_buffer), proj.ori_buffer, m).modified_cells
+        results.append(BatchMathResult(map_id=m.id, modified_cells=modified, status="ok"))
+    proj.flush_version_binary()
+    return results
+
+
+@app.post("/api/projects/{project_id}/maps/copy-values", response_model=MapDataPayload)
+def copy_map_values(project_id: str, req: MapCopyValuesRequest) -> MapDataPayload:
+    """Copy cell values from one map to another (overlapping region), like WinOLS copy/paste."""
+    proj = _require_project(project_id)
+    _ensure_editable_version(proj)
+    src = _find_map(proj, req.from_map_id)
+    dst = _find_map(proj, req.to_map_id)
+    src_payload = build_map_payload(bytes(proj.active_buffer), proj.ori_buffer, src)
+    n_rows = min(src.rows, dst.rows)
+    n_cols = min(src.cols, dst.cols)
+    if n_rows == 0 or n_cols == 0:
+        raise HTTPException(status_code=400, detail="Карты не имеют совпадающей области для копирования")
+    src_matrix = np.array(src_payload.phys_matrix[:n_rows], dtype=np.float64)[:, :n_cols]
+    dst_raw = np.zeros((dst.rows, dst.cols), dtype=np.float64)
+    raw_block = np.vectorize(dst.formula.phys_to_raw)(src_matrix)
+    dst_raw[:n_rows, :n_cols] = raw_block
+    proj.push_undo_snapshot()
+    targets = [dst.address] + (dst.duplicate_addresses if req.write_physical else [])
+    write_raw_matrix_to_buffer(proj.active_buffer, dst, dst_raw, target_addresses=targets)
+    proj.flush_version_binary()
+    return build_map_payload(bytes(proj.active_buffer), proj.ori_buffer, dst)
 
 
 # ---------------------------------------------------------------------------

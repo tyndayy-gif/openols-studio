@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import type {
+  BatchMathResult,
   DataAreaBlock,
   DtcTableScanResult,
   FileProtectionStatus,
   FunktionsrahmenItem,
   MapDefinition,
+  MathOpType,
   OlsPluginInfo,
   ParallelMapCandidate,
   PercentMapCandidate,
@@ -30,7 +32,8 @@ type ProTab =
   | 'pct_hunter'
   | 'protection_damos'
   | 'funktionsrahmen'
-  | 'ols_plugins';
+  | 'ols_plugins'
+  | 'batch';
 
 export const ProEngineeringModal: React.FC<ProEngineeringModalProps> = ({
   project,
@@ -51,6 +54,14 @@ export const ProEngineeringModal: React.FC<ProEngineeringModalProps> = ({
   // 1. DTC Table State
   const [dtcScan, setDtcScan] = useState<DtcTableScanResult | null>(null);
   const [dtcFilter, setDtcFilter] = useState<string>('');
+
+  // 7. Batch math across multiple maps (WinOLS batch)
+  const [batchOp, setBatchOp] = useState<MathOpType>('percent');
+  const [batchValue, setBatchValue] = useState<string>('10');
+  const [batchSync, setBatchSync] = useState<boolean>(true);
+  const [selectedTargets, setSelectedTargets] = useState<string[]>(maps.map((m) => m.id));
+  const [batchResults, setBatchResults] = useState<BatchMathResult[]>([]);
+  const [batchBusy, setBatchBusy] = useState<boolean>(false);
 
   // 2. Parallel Maps State
   const [baseMapId, setBaseMapId] = useState<string>(selectedMapId || maps[0]?.id || '');
@@ -259,6 +270,36 @@ export const ProEngineeringModal: React.FC<ProEngineeringModalProps> = ({
     }
   };
 
+  /* ---- Tab 7 Handlers: Batch Math across multiple maps ---- */
+  const handleBatchApply = async () => {
+    if (!(await ensureEditableVersion())) return;
+    setBatchBusy(true);
+    setErrorMsg('');
+    setBatchResults([]);
+    try {
+      const value = parseFloat(batchValue.replace(',', '.')) || 0;
+      const targets = selectedTargets.map((mapId) => ({ map_id: mapId }));
+      const cells: [number, number][] = [];
+      const res = await api.batchMapMath(
+        project.id,
+        batchOp,
+        value,
+        cells,
+        batchSync,
+        targets
+      );
+      setBatchResults(res);
+      await onProjectMutated();
+      setStatusNote(
+        `Пакетная операция "${batchOp}" (${value}) применена к ${res.length} картам. Изменено ячеек: ${res.reduce((s, r) => s + r.modified_cells, 0)}.`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
   const handleTransferDonorMappack = async () => {
     if (!donorProjId) return;
     setBusy(true);
@@ -311,6 +352,7 @@ export const ProEngineeringModal: React.FC<ProEngineeringModalProps> = ({
               ['protection_damos', '4. Защита NOREAD & Damos'],
               ['funktionsrahmen', '5. Funktionsrahmen'],
               ['ols_plugins', '6. Плагины OLS & Память'],
+              ['batch', '7. Пакетная мат.операция (все карты)'],
             ] as [ProTab, string][]
           ).map(([t, label]) => (
             <button
@@ -878,6 +920,95 @@ export const ProEngineeringModal: React.FC<ProEngineeringModalProps> = ({
           </div>
         )}
       </div>
+
+      {/* TAB 7: BATCH MATH ACROSS MULTIPLE MAPS */}
+      {tab === 'batch' && (
+        <div className="form-grid">
+          <div className="modal-section-box">
+            <h4>Пакетная математическая операция (все карты проекта)</h4>
+            <p className="muted-note">
+              Применяет одну операцию сразу ко всем выделенным картам проекта (как в WinOLS «Math → All»).
+            </p>
+            <div className="form-grid">
+              <label className="form-field">
+                <span>Операция:</span>
+                <select
+                  className="select-ctrl"
+                  value={batchOp}
+                  onChange={(e) => setBatchOp(e.target.value as MathOpType)}
+                >
+                  <option value="add">+ Прибавить</option>
+                  <option value="multiply">× Умножить</option>
+                  <option value="percent">+ % Процент</option>
+                  <option value="set">= Задать</option>
+                  <option value="smooth">Сгладить</option>
+                  <option value="restore_ori">↺ Сток ORI</option>
+                </select>
+              </label>
+              <label className="form-field">
+                <span>Значение:</span>
+                <input
+                  className="input-ctrl mono"
+                  value={batchValue}
+                  onChange={(e) => setBatchValue(e.target.value)}
+                />
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={batchSync}
+                  onChange={(e) => setBatchSync(e.target.checked)}
+                />
+                <span>Синхронизировать дубликаты Codeblock</span>
+              </label>
+            </div>
+            <div className="modal-section-box">
+              <h4>Целевые карты</h4>
+              <div style={{ maxHeight: 230, overflowY: 'auto', padding: 6, background: '#0b1019', borderRadius: 4 }}>
+                {maps.map((m) => (
+                  <label key={m.id} style={{ display: 'block', marginBottom: 3, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={selectedTargets.includes(m.id)}
+                      onChange={(e) => {
+                        const id = m.id;
+                        setSelectedTargets(e.target.checked ? [...selectedTargets, id] : selectedTargets.filter((x) => x !== id));
+                      }}
+                    />
+                    {m.name} <span className="mono" style={{ opacity: 0.6 }}>({m.cols}×{m.rows} @ 0x{m.address.toString(16).toUpperCase().padStart(5, '0')})</span>
+                  </label>
+                ))}
+              </div>
+              <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+                <button
+                  type="button"
+                  className="btn-mini"
+                  onClick={() => setSelectedTargets(maps.map((m) => m.id))}
+                >
+                  Выбрать все
+                </button>
+                <button type="button" className="btn-mini" onClick={() => setSelectedTargets([])}>
+                  Снять всё
+                </button>
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              <button
+                className="btn btn-primary"
+                disabled={batchBusy || selectedTargets.length === 0}
+                onClick={handleBatchApply}
+              >
+                🚀 Применить ко всем выделенным
+              </button>
+              {batchResults.length > 0 && (
+                <span className="muted-note" style={{ marginTop: 2, display: 'block' }}>
+                  Готово. Изменено ячеек: {batchResults.reduce((s, r) => s + r.modified_cells, 0)} из {batchResults.length} карт.
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

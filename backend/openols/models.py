@@ -45,14 +45,25 @@ class FormulaSpec(BaseModel):
     """
 
     factor: float = 1.0
+    denominator: float = 1.0
     offset: float = 0.0
+    reciprocal: bool = False
     is_rational: bool = False
     coeffs: tuple[float, float, float, float, float, float] = (0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
     precision: int = 2
 
+    def _eff_factor(self) -> float:
+        den = self.denominator if abs(self.denominator) > 1e-15 else 1.0
+        return self.factor / den
+
     def raw_to_phys(self, raw: float) -> float:
         if not self.is_rational:
-            return raw * self.factor + self.offset
+            eff = self._eff_factor()
+            if self.reciprocal:
+                if abs(raw) < 1e-15:
+                    return self.offset
+                return (eff / raw) + self.offset
+            return raw * eff + self.offset
         a, b, c, d, e, f = self.coeffs
         if abs(a) < 1e-15 and abs(d) < 1e-15:
             denom = e * raw - b
@@ -67,9 +78,15 @@ class FormulaSpec(BaseModel):
 
     def phys_to_raw(self, phys: float) -> float:
         if not self.is_rational:
-            if abs(self.factor) < 1e-15:
+            eff = self._eff_factor()
+            if self.reciprocal:
+                diff = phys - self.offset
+                if abs(diff) < 1e-15:
+                    return 0.0
+                return eff / diff
+            if abs(eff) < 1e-15:
                 return phys - self.offset
-            return (phys - self.offset) / self.factor
+            return (phys - self.offset) / eff
         a, b, c, d, e, f = self.coeffs
         denom = d * (phys ** 2) + e * phys + f
         if abs(denom) < 1e-15:
@@ -79,7 +96,9 @@ class FormulaSpec(BaseModel):
 
 class AxisDefinition(BaseModel):
     name: str = "Axis"
+    description: str = ""
     unit: str = ""
+    signature_id: str = ""
     length: int = 1
     source: AxisSource = AxisSource.INDEX
     address: Optional[int] = None
@@ -88,6 +107,8 @@ class AxisDefinition(BaseModel):
     formula: FormulaSpec = Field(default_factory=FormulaSpec)
     fixed_values: list[float] = Field(default_factory=list)
     descriptor_id: Optional[int] = None
+    reversed: bool = False
+    number_format: Literal["decimal", "hex", "binary", "signed"] = "decimal"
 
 
 class MapDefinition(BaseModel):
@@ -114,7 +135,15 @@ class MapDefinition(BaseModel):
     signature_id: str = ""
     data_source: str = ""
     skip_bytes: int = 0
-    number_format: Literal["decimal", "hex", "signed"] = "decimal"
+    skip_bytes_per_line: int = 0
+    number_format: Literal["decimal", "hex", "binary", "signed"] = "decimal"
+    show_sign: bool = False
+    show_diff: bool = False
+    show_orig: bool = False
+    show_percent: bool = False
+    right_panel: Literal["bars", "none"] = "bars"
+    comment: str = ""
+    offset_map_id: Optional[str] = None
     epson_factor: float = 0.0
     stat_address: Optional[int] = None
 
@@ -242,3 +271,40 @@ class MathOperationRequest(BaseModel):
     value: float = 0.0
     cells: list[tuple[int, int]] = Field(default_factory=list)
     sync_duplicates: bool = False
+
+
+class BatchMapMathTarget(BaseModel):
+    map_id: str
+    cells: Optional[list[tuple[int, int]]] = None
+    value: Optional[float] = None
+
+
+class BatchMathRequest(BaseModel):
+    operation: Literal[
+        "add",
+        "multiply",
+        "percent",
+        "set",
+        "smooth",
+        "interpolate_2d",
+        "interpolate_row",
+        "interpolate_col",
+        "restore_ori",
+    ]
+    value: float = 0.0
+    cells: list[tuple[int, int]] = Field(default_factory=list)
+    sync_duplicates: bool = False
+    targets: list[BatchMapMathTarget] = Field(default_factory=list)
+
+
+class BatchMathResult(BaseModel):
+    map_id: str
+    modified_cells: int
+    status: str
+
+
+class MapCopyValuesRequest(BaseModel):
+    from_map_id: str
+    to_map_id: str
+    cells: Optional[list[tuple[int, int]]] = None  # empty = all cells
+    write_physical: bool = True

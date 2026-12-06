@@ -333,11 +333,17 @@ export const App: React.FC = () => {
           ev.preventDefault();
           setSearchModalOpen(true);
         }
+      } else if (ev.altKey && ev.key === 'Enter') {
+        const currentMap = maps.find((m) => m.id === selectedMapId) ?? null;
+        if (activeProject && currentMap) {
+          ev.preventDefault();
+          setEditingMapDef(currentMap);
+        }
       }
     };
     window.addEventListener('keydown', onGlobalKey);
     return () => window.removeEventListener('keydown', onGlobalKey);
-  }, [activeProject, handleUndo, handleRedo]);
+  }, [activeProject, maps, selectedMapId, handleUndo, handleRedo]);
 
   const selectedMap = useMemo(
     () => maps.find((m) => m.id === selectedMapId) ?? null,
@@ -506,6 +512,15 @@ export const App: React.FC = () => {
             title="Эвристический автопоиск карт, датчиков, общих осей и дубликатов"
           >
             <Radar size={14} /> {isBusy ? 'Обработка...' : 'Автопоиск карт'}
+          </button>
+
+          <button
+            className="btn"
+            disabled={!activeProject || !selectedMap}
+            onClick={() => selectedMap && setEditingMapDef(selectedMap)}
+            title="Свойства и настройка выбранной карты (WinOLS: Alt+Enter)"
+          >
+            ⚙ Свойства карты
           </button>
 
           <button
@@ -917,6 +932,7 @@ export const App: React.FC = () => {
               onCreatedMap={async (created) => {
                 await loadProjectFull(activeProject.id, false);
                 setSelectedMapId(created.id);
+                setEditingMapDef(created);
               }}
               onMutated={() => refreshAfterMutation(activeProject.id)}
               onReloadProject={() => loadProjectFull(activeProject.id, true)}
@@ -1027,9 +1043,12 @@ export const App: React.FC = () => {
         <MapPropertiesModal
           projectId={activeProject.id}
           mapDef={editingMapDef}
+          cursorAddress={cursorAddress}
+          allMaps={maps}
           onSaved={async (updated) => {
             await loadProjectFull(activeProject.id, true);
             setSelectedMapId(updated.id);
+            setEditingMapDef((prev) => (prev && prev.id === updated.id ? updated : prev));
           }}
           onDeleted={async () => {
             await loadProjectFull(activeProject.id, false);

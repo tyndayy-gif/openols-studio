@@ -5,7 +5,9 @@ export type AxisSource = 'index' | 'fixed' | 'address';
 
 export interface FormulaSpec {
   factor: number;
+  denominator?: number;
   offset: number;
+  reciprocal?: boolean;
   is_rational: boolean;
   coeffs: [number, number, number, number, number, number];
   precision: number;
@@ -13,7 +15,9 @@ export interface FormulaSpec {
 
 export interface AxisDefinition {
   name: string;
+  description?: string;
   unit: string;
+  signature_id?: string;
   length: number;
   source: AxisSource;
   address: number | null;
@@ -22,6 +26,8 @@ export interface AxisDefinition {
   formula: FormulaSpec;
   fixed_values: number[];
   descriptor_id: number | null;
+  reversed?: boolean;
+  number_format?: 'decimal' | 'hex' | 'binary' | 'signed';
 }
 
 export interface MapDefinition {
@@ -48,7 +54,15 @@ export interface MapDefinition {
   signature_id: string;
   data_source: string;
   skip_bytes: number;
-  number_format: 'decimal' | 'hex' | 'signed';
+  skip_bytes_per_line?: number;
+  number_format: 'decimal' | 'hex' | 'binary' | 'signed';
+  show_sign?: boolean;
+  show_diff?: boolean;
+  show_orig?: boolean;
+  show_percent?: boolean;
+  right_panel?: 'bars' | 'none';
+  comment?: string;
+  offset_map_id?: string | null;
   epson_factor: number;
   stat_address: number | null;
 }
@@ -290,4 +304,23 @@ export interface MapStatsResponse {
   data_type: DataType;
   byte_order: ByteOrder;
   unit: string;
+}
+
+export interface BatchMapMathTarget {
+  map_id: string;
+  cells?: [number, number][] | null;
+  value?: number | null;
+}
+
+export interface BatchMathResult {
+  map_id: string;
+  modified_cells: number;
+  status: string;
+}
+
+export interface MapCopyValuesRequest {
+  from_map_id: string;
+  to_map_id: string;
+  cells?: [number, number][] | null;
+  write_physical?: boolean;
 }

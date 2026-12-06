@@ -419,29 +419,56 @@ def resolve_axis_values(data: bytes, axis: AxisDefinition, expected_len: int) ->
         vals = list(axis.fixed_values[:length])
         while len(vals) < length:
             vals.append(float(len(vals)))
-        return [round(v, axis.formula.precision) for v in vals]
-
-    if axis.source == AxisSource.ADDRESS and axis.address is not None:
+        out = [round(v, axis.formula.precision) for v in vals]
+    elif axis.source == AxisSource.ADDRESS and axis.address is not None:
         raw = read_values_1d(data, axis.address, length, axis.data_type, axis.byte_order)
-        return [round(axis.formula.raw_to_phys(float(v)), axis.formula.precision) for v in raw]
+        out = [round(axis.formula.raw_to_phys(float(v)), axis.formula.precision) for v in raw]
+    else:
+        out = [float(i) for i in range(length)]
 
-    return [float(i) for i in range(length)]
+    if axis.reversed:
+        out.reverse()
+    return out
 
 
 def read_map_matrices(
     data: bytes,
     map_def: MapDefinition,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return (raw_matrix, phys_matrix) of shape (rows, cols)."""
+    """Return (raw_matrix, phys_matrix) of shape (rows, cols), honoring skip_bytes & skip_bytes_per_line."""
     rows = max(1, map_def.rows)
     cols = max(1, map_def.cols)
-    count = rows * cols
-    raw_1d = read_values_1d(data, map_def.address, count, map_def.data_type, map_def.byte_order)
+    skip_cell = max(0, int(map_def.skip_bytes or 0))
+    skip_line = max(0, int(map_def.skip_bytes_per_line or 0))
 
-    if map_def.layout == MatrixLayout.COL_MAJOR:
-        raw_mat = raw_1d.reshape((cols, rows)).T.copy()
+    if skip_cell == 0 and skip_line == 0:
+        count = rows * cols
+        raw_1d = read_values_1d(data, map_def.address, count, map_def.data_type, map_def.byte_order)
+        if map_def.layout == MatrixLayout.COL_MAJOR:
+            raw_mat = raw_1d.reshape((cols, rows)).T.copy()
+        else:
+            raw_mat = raw_1d.reshape((rows, cols)).copy()
     else:
-        raw_mat = raw_1d.reshape((rows, cols)).copy()
+        np_dtype, elem_size, _, _, _ = DTYPE_SPECS[(map_def.data_type, map_def.byte_order)]
+        cell_stride = elem_size + skip_cell
+        raw_mat = np.zeros((rows, cols), dtype=np.float64)
+        n_bytes = len(data)
+        if map_def.layout == MatrixLayout.COL_MAJOR:
+            col_stride = rows * cell_stride + skip_line
+            for c in range(cols):
+                base_c = map_def.address + c * col_stride
+                for r in range(rows):
+                    off = base_c + r * cell_stride
+                    if 0 <= off and off + elem_size <= n_bytes:
+                        raw_mat[r, c] = float(np.frombuffer(data, dtype=np_dtype, count=1, offset=off)[0])
+        else:
+            row_stride = cols * cell_stride + skip_line
+            for r in range(rows):
+                base_r = map_def.address + r * row_stride
+                for c in range(cols):
+                    off = base_r + c * cell_stride
+                    if 0 <= off and off + elem_size <= n_bytes:
+                        raw_mat[r, c] = float(np.frombuffer(data, dtype=np_dtype, count=1, offset=off)[0])
 
     phys_mat = np.vectorize(map_def.formula.raw_to_phys, otypes=[np.float64])(raw_mat)
     return raw_mat, phys_mat
@@ -489,16 +516,41 @@ def write_raw_matrix_to_buffer(
     if is_int:
         clipped = np.rint(clipped)
 
-    if map_def.layout == MatrixLayout.COL_MAJOR:
-        flat = clipped.T.reshape(-1)
-    else:
-        flat = clipped.reshape(-1)
-
-    encoded = flat.astype(np_dtype).tobytes()
+    skip_cell = max(0, int(map_def.skip_bytes or 0))
+    skip_line = max(0, int(map_def.skip_bytes_per_line or 0))
     addresses = list(target_addresses) if target_addresses is not None else [map_def.address]
-    for addr in addresses:
-        if 0 <= addr and addr + len(encoded) <= len(buf):
-            buf[addr : addr + len(encoded)] = encoded
+
+    if skip_cell == 0 and skip_line == 0:
+        if map_def.layout == MatrixLayout.COL_MAJOR:
+            flat = clipped.T.reshape(-1)
+        else:
+            flat = clipped.reshape(-1)
+
+        encoded = flat.astype(np_dtype).tobytes()
+        for addr in addresses:
+            if 0 <= addr and addr + len(encoded) <= len(buf):
+                buf[addr : addr + len(encoded)] = encoded
+    else:
+        rows, cols = clipped.shape
+        cell_stride = elem_size + skip_cell
+        n_bytes = len(buf)
+        for addr in addresses:
+            if map_def.layout == MatrixLayout.COL_MAJOR:
+                col_stride = rows * cell_stride + skip_line
+                for c in range(cols):
+                    base_c = addr + c * col_stride
+                    for r in range(rows):
+                        off = base_c + r * cell_stride
+                        if 0 <= off and off + elem_size <= n_bytes:
+                            buf[off : off + elem_size] = np.array([clipped[r, c]], dtype=np_dtype).tobytes()
+            else:
+                row_stride = cols * cell_stride + skip_line
+                for r in range(rows):
+                    base_r = addr + r * row_stride
+                    for c in range(cols):
+                        off = base_r + c * cell_stride
+                        if 0 <= off and off + elem_size <= n_bytes:
+                            buf[off : off + elem_size] = np.array([clipped[r, c]], dtype=np_dtype).tobytes()
 
 
 def apply_math_to_map(

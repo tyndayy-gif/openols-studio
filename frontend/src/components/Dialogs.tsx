@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type {
   AxisSource,
@@ -501,93 +501,334 @@ export const ExportAndVersionsModal: React.FC<ExportAndVersionsModalProps> = ({
 };
 
 /* ============================================================================
- * 3. Редактор параметров и осей калибровочной карты (Свойства карты)
+ * 3. WinOLS-окно «Свойство для...» (Карта | X-Ось | Y-Ось | Комментарий | Tools)
  * ============================================================================ */
 interface MapPropertiesModalProps {
   projectId: string;
   mapDef: MapDefinition;
+  cursorAddress?: number;
+  allMaps?: MapDefinition[];
   onSaved: (updated: MapDefinition) => void;
   onDeleted: (mapId: string) => void;
   onClose: () => void;
 }
 
+type WinOlsDataOrg =
+  | '8bit'
+  | '16lohi'
+  | '16hilo'
+  | '32lohi'
+  | '32hilo'
+  | 'f32lohi'
+  | 'f32hilo';
+
+function toDataOrg(dt: DataType, bo: ByteOrder): WinOlsDataOrg {
+  if (dt === 'u8' || dt === 'i8') return '8bit';
+  if (dt === 'u16' || dt === 'i16') return bo === 'hilo' ? '16hilo' : '16lohi';
+  if (dt === 'f32') return bo === 'hilo' ? 'f32hilo' : 'f32lohi';
+  return bo === 'hilo' ? '32hilo' : '32lohi';
+}
+
+function fromDataOrg(org: WinOlsDataOrg, signed: boolean): { dt: DataType; bo: ByteOrder } {
+  switch (org) {
+    case '8bit':
+      return { dt: signed ? 'i8' : 'u8', bo: 'lohi' };
+    case '16lohi':
+      return { dt: signed ? 'i16' : 'u16', bo: 'lohi' };
+    case '16hilo':
+      return { dt: signed ? 'i16' : 'u16', bo: 'hilo' };
+    case '32lohi':
+      return { dt: signed ? 'i32' : 'u32', bo: 'lohi' };
+    case '32hilo':
+      return { dt: signed ? 'i32' : 'u32', bo: 'hilo' };
+    case 'f32lohi':
+      return { dt: 'f32', bo: 'lohi' };
+    case 'f32hilo':
+      return { dt: 'f32', bo: 'hilo' };
+  }
+}
+
+function elemSizeFromOrg(org: WinOlsDataOrg): number {
+  if (org === '8bit') return 1;
+  if (org === '16lohi' || org === '16hilo') return 2;
+  return 4;
+}
+
+function dtypeRangeFromOrg(org: WinOlsDataOrg, signed: boolean): [number, number] {
+  if (org === '8bit') return signed ? [-128, 127] : [0, 255];
+  if (org === '16lohi' || org === '16hilo') return signed ? [-32768, 32767] : [0, 65535];
+  if (org === 'f32lohi' || org === 'f32hilo') return [-99999, 99999];
+  return signed ? [-2147483648, 2147483647] : [0, 4294967295];
+}
+
+const QUICK_MAP_NAMES = [
+  'Driver Wish',
+  'Torque Limiter',
+  'Smoke Limiter (MAF)',
+  'Boost Target',
+  'Boost Limiter (SVBL)',
+  'Rail Pressure',
+  'Start of Injection (SOI)',
+  'Injection Duration',
+  'EGR Hysteresis / Map',
+  'Lambda / AFR Target',
+  'Ignition Timing (KFZW)',
+  'DTC Table (P-Codes)',
+  'DTC Mask Switches',
+];
+
+const QUICK_UNITS = ['mg/str', 'Nm', 'mbar', 'bar', '°C', '%', 'rpm', '°KW', 'ms', 'kg/h', 'V', 'λ', '-'];
+
+const MAP_PROPS_CLIPBOARD_KEY = 'openols_map_props_clipboard_v1';
+
 export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
   projectId,
   mapDef,
+  cursorAddress,
+  allMaps = [],
   onSaved,
   onDeleted,
   onClose,
 }) => {
+  const [activeTab, setActiveTab] = useState<'map' | 'xaxis' | 'yaxis' | 'comment' | 'tools'>('map');
+  const [showHelp, setShowHelp] = useState(false);
+
+  // Draggable window position (so user can drag properties aside to see the map behind, like WinOLS)
+  const [dragPos, setDragPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+
+  const onTitleMouseDown = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    dragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: dragPos.x,
+      origY: dragPos.y,
+    };
+    const onMove = (ev: MouseEvent) => {
+      if (!dragRef.current) return;
+      setDragPos({
+        x: dragRef.current.origX + (ev.clientX - dragRef.current.startX),
+        y: dragRef.current.origY + (ev.clientY - dragRef.current.startY),
+      });
+    };
+    const onUp = () => {
+      dragRef.current = null;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  // --- Map tab state ---
   const [name, setName] = useState(mapDef.name);
   const [category, setCategory] = useState(mapDef.category);
-  const [description, setDescription] = useState(mapDef.description);
-  const [unit, setUnit] = useState(mapDef.unit);
-  const [addrHex, setAddrHex] = useState(`0x${mapDef.address.toString(16).toUpperCase()}`);
+  const [description, setDescription] = useState(mapDef.description || '-');
+  const [unit, setUnit] = useState(mapDef.unit || '-');
+  const [signatureId, setSignatureId] = useState(mapDef.signature_id || '');
+  const [skipBytesPerLine, setSkipBytesPerLine] = useState(String(mapDef.skip_bytes_per_line ?? 0));
+  const [addrHex, setAddrHex] = useState(mapDef.address.toString(16).toUpperCase());
+  const [mapType, setMapType] = useState<'1' | '2' | '3'>(String(mapDef.dimensions) as '1' | '2' | '3');
   const [cols, setCols] = useState(String(mapDef.cols));
   const [rows, setRows] = useState(String(mapDef.rows));
-  const [dataType, setDataType] = useState<DataType>(mapDef.data_type);
-  const [byteOrder, setByteOrder] = useState<ByteOrder>(mapDef.byte_order);
-  const [layout, setLayout] = useState<MatrixLayout>(mapDef.layout);
+  const [dataOrg, setDataOrg] = useState<WinOlsDataOrg>(toDataOrg(mapDef.data_type, mapDef.byte_order));
+  const [signedFlag, setSignedFlag] = useState<boolean>(
+    mapDef.show_sign || mapDef.data_type === 'i8' || mapDef.data_type === 'i16' || mapDef.data_type === 'i32'
+  );
+  const [skipBytes, setSkipBytes] = useState(String(mapDef.skip_bytes ?? 0));
+  const [numberFormat, setNumberFormat] = useState<'decimal' | 'hex' | 'binary'>(
+    mapDef.number_format === 'hex' ? 'hex' : mapDef.number_format === 'binary' ? 'binary' : 'decimal'
+  );
+  const [showDiff, setShowDiff] = useState<boolean>(Boolean(mapDef.show_diff));
+  const [showOrig, setShowOrig] = useState<boolean>(Boolean(mapDef.show_orig));
+  const [showPercent, setShowPercent] = useState<boolean>(Boolean(mapDef.show_percent));
+  const [rightPanel, setRightPanel] = useState<'bars' | 'none'>(mapDef.right_panel || 'bars');
 
+  const [minPhys, setMinPhys] = useState<string>(
+    mapDef.min_phys !== null && mapDef.min_phys !== undefined ? String(mapDef.min_phys) : ''
+  );
+  const [maxPhys, setMaxPhys] = useState<string>(
+    mapDef.max_phys !== null && mapDef.max_phys !== undefined ? String(mapDef.max_phys) : ''
+  );
+
+  const [useFactorOffset, setUseFactorOffset] = useState<boolean>(true);
+  const [reciprocal, setReciprocal] = useState<boolean>(Boolean(mapDef.formula.reciprocal));
   const [factor, setFactor] = useState(String(mapDef.formula.factor));
+  const [denominator, setDenominator] = useState(String(mapDef.formula.denominator ?? 1));
   const [offset, setOffset] = useState(String(mapDef.formula.offset));
   const [precision, setPrecision] = useState(String(mapDef.formula.precision));
+  const [offsetMapId, setOffsetMapId] = useState<string>(mapDef.offset_map_id || '');
+  const [layout, setLayout] = useState<MatrixLayout>(mapDef.layout);
 
+  // --- X-Axis tab state ---
   const [xName, setXName] = useState(mapDef.x_axis.name);
+  const [xDesc, setXDesc] = useState(mapDef.x_axis.description || '');
   const [xUnit, setXUnit] = useState(mapDef.x_axis.unit);
+  const [xSigId, setXSigId] = useState(mapDef.x_axis.signature_id || '');
   const [xSource, setXSource] = useState<AxisSource>(mapDef.x_axis.source);
   const [xAddrHex, setXAddrHex] = useState(
-    mapDef.x_axis.address !== null ? `0x${mapDef.x_axis.address.toString(16).toUpperCase()}` : ''
+    mapDef.x_axis.address !== null ? mapDef.x_axis.address.toString(16).toUpperCase() : ''
+  );
+  const [xOrg, setXOrg] = useState<WinOlsDataOrg>(
+    toDataOrg(mapDef.x_axis.data_type || 'u16', mapDef.x_axis.byte_order || mapDef.byte_order)
+  );
+  const [xSigned, setXSigned] = useState<boolean>(
+    mapDef.x_axis.data_type === 'i8' || mapDef.x_axis.data_type === 'i16' || mapDef.x_axis.data_type === 'i32'
   );
   const [xFactor, setXFactor] = useState(String(mapDef.x_axis.formula.factor));
+  const [xDenom, setXDenom] = useState(String(mapDef.x_axis.formula.denominator ?? 1));
   const [xOffset, setXOffset] = useState(String(mapDef.x_axis.formula.offset));
+  const [xRecip, setXRecip] = useState<boolean>(Boolean(mapDef.x_axis.formula.reciprocal));
+  const [xPrecision, setXPrecision] = useState(String(mapDef.x_axis.formula.precision ?? 1));
+  const [xReversed, setXReversed] = useState<boolean>(Boolean(mapDef.x_axis.reversed));
+  const [xFixedText, setXFixedText] = useState(
+    (mapDef.x_axis.fixed_values || []).join(', ')
+  );
 
+  // --- Y-Axis tab state ---
   const [yName, setYName] = useState(mapDef.y_axis.name);
+  const [yDesc, setYDesc] = useState(mapDef.y_axis.description || '');
   const [yUnit, setYUnit] = useState(mapDef.y_axis.unit);
+  const [ySigId, setYSigId] = useState(mapDef.y_axis.signature_id || '');
   const [ySource, setYSource] = useState<AxisSource>(mapDef.y_axis.source);
   const [yAddrHex, setYAddrHex] = useState(
-    mapDef.y_axis.address !== null ? `0x${mapDef.y_axis.address.toString(16).toUpperCase()}` : ''
+    mapDef.y_axis.address !== null ? mapDef.y_axis.address.toString(16).toUpperCase() : ''
+  );
+  const [yOrg, setYOrg] = useState<WinOlsDataOrg>(
+    toDataOrg(mapDef.y_axis.data_type || 'u16', mapDef.y_axis.byte_order || mapDef.byte_order)
+  );
+  const [ySigned, setYSigned] = useState<boolean>(
+    mapDef.y_axis.data_type === 'i8' || mapDef.y_axis.data_type === 'i16' || mapDef.y_axis.data_type === 'i32'
   );
   const [yFactor, setYFactor] = useState(String(mapDef.y_axis.formula.factor));
+  const [yDenom, setYDenom] = useState(String(mapDef.y_axis.formula.denominator ?? 1));
   const [yOffset, setYOffset] = useState(String(mapDef.y_axis.formula.offset));
+  const [yRecip, setYRecip] = useState<boolean>(Boolean(mapDef.y_axis.formula.reciprocal));
+  const [yPrecision, setYPrecision] = useState(String(mapDef.y_axis.formula.precision ?? 1));
+  const [yReversed, setYReversed] = useState<boolean>(Boolean(mapDef.y_axis.reversed));
+  const [yFixedText, setYFixedText] = useState(
+    (mapDef.y_axis.fixed_values || []).join(', ')
+  );
 
+  // --- Comment & Tools tab state ---
+  const [comment, setComment] = useState(mapDef.comment || '');
   const [dupsText, setDupsText] = useState(
     mapDef.duplicate_addresses.map((a) => `0x${a.toString(16).toUpperCase()}`).join(', ')
   );
-
-  const [signatureId, setSignatureId] = useState(mapDef.signature_id || '');
-  const [dataSource, setDataSource] = useState(mapDef.data_source || '');
-  const [skipBytes, setSkipBytes] = useState(String(mapDef.skip_bytes || 0));
-  const [numberFormat, setNumberFormat] = useState<'decimal' | 'hex' | 'signed'>(
-    mapDef.number_format || 'decimal'
-  );
-  const [epsonFactor, setEpsonFactor] = useState(String(mapDef.epson_factor || 0));
-  const [statAddrHex, setStatAddrHex] = useState(
-    mapDef.stat_address !== null ? `0x${mapDef.stat_address.toString(16).toUpperCase()}` : ''
-  );
+  const [dataSource, setDataSource] = useState(mapDef.data_source || 'EPROM');
 
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Esc closes modal
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const stepAddress = (
+    currentHex: string,
+    deltaBytes: number,
+    setter: (v: string) => void
+  ) => {
+    const parsed = parseHexAddr(currentHex);
+    const base = Number.isNaN(parsed) ? 0 : parsed;
+    const next = Math.max(0, base + deltaBytes);
+    setter(next.toString(16).toUpperCase());
+  };
+
+  const applyQuickPreset = (preset: 'bar' | 'degC' | 'one' | 'pct' | 'fx' | 'rpm') => {
+    setUseFactorOffset(true);
+    setReciprocal(false);
+    setDenominator('1');
+    if (preset === 'bar') {
+      setFactor('0.001');
+      setOffset('0');
+      setUnit('bar');
+      setPrecision('3');
+    } else if (preset === 'degC') {
+      setFactor('0.1');
+      setOffset('-273.1');
+      setUnit('°C');
+      setPrecision('1');
+    } else if (preset === 'one') {
+      setFactor('1');
+      setOffset('0');
+      setPrecision('0');
+    } else if (preset === 'pct') {
+      setFactor('0.01');
+      setOffset('0');
+      setUnit('%');
+      setPrecision('1');
+    } else if (preset === 'fx') {
+      setFactor('0.01');
+      setOffset('0');
+      setUnit('mg/str');
+      setPrecision('2');
+    } else if (preset === 'rpm') {
+      setFactor('1');
+      setOffset('0');
+      setUnit('rpm');
+      setPrecision('0');
+    }
+  };
+
+  const handleAutoRange = () => {
+    const [rMin, rMax] = dtypeRangeFromOrg(dataOrg, signedFlag);
+    const f = useFactorOffset ? parseFloat(factor.replace(',', '.')) || 1 : 1;
+    const d = useFactorOffset ? parseFloat(denominator.replace(',', '.')) || 1 : 1;
+    const o = useFactorOffset ? parseFloat(offset.replace(',', '.')) || 0 : 0;
+    const eff = f / (Math.abs(d) > 1e-12 ? d : 1);
+    const pMin = Number((rMin * eff + o).toFixed(2));
+    const pMax = Number((rMax * eff + o).toFixed(2));
+    setMinPhys(String(Math.min(pMin, pMax)));
+    setMaxPhys(String(Math.max(pMin, pMax)));
+  };
+
+  const handleSwapAxes = () => {
+    setCols(rows);
+    setRows(cols);
+    setXName(yName); setYName(xName);
+    setXDesc(yDesc); setYDesc(xDesc);
+    setXUnit(yUnit); setYUnit(xUnit);
+    setXSigId(ySigId); setYSigId(xSigId);
+    setXSource(ySource); setYSource(xSource);
+    setXAddrHex(yAddrHex); setYAddrHex(xAddrHex);
+    setXOrg(yOrg); setYOrg(xOrg);
+    setXSigned(ySigned); setYSigned(xSigned);
+    setXFactor(yFactor); setYFactor(xFactor);
+    setXDenom(yDenom); setYDenom(xDenom);
+    setXOffset(yOffset); setYOffset(xOffset);
+    setXRecip(yRecip); setYRecip(xRecip);
+    setXPrecision(yPrecision); setYPrecision(xPrecision);
+    setXReversed(yReversed); setYReversed(xReversed);
+    setXFixedText(yFixedText); setYFixedText(xFixedText);
+    setInfoMsg('Оси X и Y поменяны местами.');
+  };
+
+  const buildUpdatedMap = (): MapDefinition | null => {
     const parsedAddr = parseHexAddr(addrHex);
-    const nCols = Math.max(1, parseInt(cols, 10) || 1);
-    const nRows = Math.max(1, parseInt(rows, 10) || 1);
+    const nCols = Math.max(1, Math.min(1024, parseInt(cols, 10) || 1));
+    const nRows = Math.max(1, Math.min(1024, parseInt(rows, 10) || 1));
     if (Number.isNaN(parsedAddr) || parsedAddr < 0) {
       setErrorMsg('Укажите корректный HEX-адрес начала данных карты.');
-      return;
+      return null;
     }
 
     const parsedXAddr = xSource === 'address' ? parseHexAddr(xAddrHex) : null;
     const parsedYAddr = ySource === 'address' ? parseHexAddr(yAddrHex) : null;
     if (xSource === 'address' && (parsedXAddr === null || Number.isNaN(parsedXAddr))) {
       setErrorMsg('Укажите корректный HEX-адрес оси X или переключите источник оси.');
-      return;
+      return null;
     }
     if (ySource === 'address' && (parsedYAddr === null || Number.isNaN(parsedYAddr))) {
       setErrorMsg('Укажите корректный HEX-адрес оси Y или переключите источник оси.');
-      return;
+      return null;
     }
 
     const dupAddrs = dupsText
@@ -597,11 +838,23 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
       .map(parseHexAddr)
       .filter((n) => !Number.isNaN(n) && n >= 0);
 
-    const parsedStat = statAddrHex.trim() ? parseHexAddr(statAddrHex) : null;
+    const { dt: mapDt, bo: mapBo } = fromDataOrg(dataOrg, signedFlag);
+    const { dt: xDt, bo: xBo } = fromDataOrg(xOrg, xSigned);
+    const { dt: yDt, bo: yBo } = fromDataOrg(yOrg, ySigned);
 
-    const dims: 1 | 2 | 3 = nRows === 1 && nCols === 1 ? 1 : nRows === 1 ? 2 : 3;
+    const dims: 1 | 2 | 3 =
+      nRows === 1 && nCols === 1 ? 1 : nRows === 1 || nCols === 1 ? 2 : 3;
 
-    const updated: MapDefinition = {
+    const parseFixed = (txt: string) =>
+      txt
+        .split(/[\s,;]+/)
+        .map((s) => parseFloat(s.replace(',', '.')))
+        .filter((n) => !Number.isNaN(n));
+
+    const parsedMin = minPhys.trim() !== '' ? parseFloat(minPhys.replace(',', '.')) : null;
+    const parsedMax = maxPhys.trim() !== '' ? parseFloat(maxPhys.replace(',', '.')) : null;
+
+    return {
       ...mapDef,
       name: name.trim() || mapDef.name,
       category: category.trim() || 'Uncategorized',
@@ -612,62 +865,145 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
       cols: nCols,
       rows: nRows,
       layout,
-      data_type: dataType,
-      byte_order: byteOrder,
+      data_type: mapDt,
+      byte_order: mapBo,
       signature_id: signatureId.trim(),
       data_source: dataSource.trim(),
       skip_bytes: Math.max(0, parseInt(skipBytes, 10) || 0),
+      skip_bytes_per_line: Math.max(0, parseInt(skipBytesPerLine, 10) || 0),
       number_format: numberFormat,
-      epson_factor: parseFloat(epsonFactor.replace(',', '.')) || 0,
-      stat_address: parsedStat,
+      show_sign: signedFlag,
+      show_diff: showDiff,
+      show_orig: showOrig,
+      show_percent: showPercent,
+      right_panel: rightPanel,
+      comment,
+      offset_map_id: offsetMapId || null,
+      min_phys: parsedMin !== null && !Number.isNaN(parsedMin) ? parsedMin : null,
+      max_phys: parsedMax !== null && !Number.isNaN(parsedMax) ? parsedMax : null,
       formula: {
         ...mapDef.formula,
         is_rational: false,
-        factor: parseFloat(factor.replace(',', '.')) || 1.0,
-        offset: parseFloat(offset.replace(',', '.')) || 0.0,
+        factor: useFactorOffset ? parseFloat(factor.replace(',', '.')) || 1.0 : 1.0,
+        denominator: useFactorOffset ? parseFloat(denominator.replace(',', '.')) || 1.0 : 1.0,
+        offset: useFactorOffset ? parseFloat(offset.replace(',', '.')) || 0.0 : 0.0,
+        reciprocal: useFactorOffset ? reciprocal : false,
         precision: Math.max(0, Math.min(6, parseInt(precision, 10) || 0)),
       },
       x_axis: {
         ...mapDef.x_axis,
         name: xName.trim() || 'Axis X',
+        description: xDesc.trim(),
         unit: xUnit.trim(),
+        signature_id: xSigId.trim(),
         length: nCols,
         source: xSource,
         address: parsedXAddr,
+        data_type: xDt,
+        byte_order: xBo,
+        reversed: xReversed,
+        fixed_values: xSource === 'fixed' ? parseFixed(xFixedText) : mapDef.x_axis.fixed_values,
         formula: {
           ...mapDef.x_axis.formula,
           is_rational: false,
           factor: parseFloat(xFactor.replace(',', '.')) || 1.0,
+          denominator: parseFloat(xDenom.replace(',', '.')) || 1.0,
           offset: parseFloat(xOffset.replace(',', '.')) || 0.0,
+          reciprocal: xRecip,
+          precision: Math.max(0, Math.min(6, parseInt(xPrecision, 10) || 0)),
         },
       },
       y_axis: {
         ...mapDef.y_axis,
         name: yName.trim() || 'Axis Y',
+        description: yDesc.trim(),
         unit: yUnit.trim(),
+        signature_id: ySigId.trim(),
         length: nRows,
         source: ySource,
         address: parsedYAddr,
+        data_type: yDt,
+        byte_order: yBo,
+        reversed: yReversed,
+        fixed_values: ySource === 'fixed' ? parseFixed(yFixedText) : mapDef.y_axis.fixed_values,
         formula: {
           ...mapDef.y_axis.formula,
           is_rational: false,
           factor: parseFloat(yFactor.replace(',', '.')) || 1.0,
+          denominator: parseFloat(yDenom.replace(',', '.')) || 1.0,
           offset: parseFloat(yOffset.replace(',', '.')) || 0.0,
+          reciprocal: yRecip,
+          precision: Math.max(0, Math.min(6, parseInt(yPrecision, 10) || 0)),
         },
       },
       duplicate_addresses: dupAddrs,
     };
+  };
 
+  const persistMap = async (closeAfter: boolean) => {
+    const updated = buildUpdatedMap();
+    if (!updated) return;
     setBusy(true);
     setErrorMsg('');
+    setInfoMsg('');
     try {
       const res = await api.updateMapDef(projectId, mapDef.id, updated);
       onSaved(res);
-      onClose();
+      if (closeAfter) {
+        onClose();
+      } else {
+        setInfoMsg('Изменения применены к карте.');
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    void persistMap(true);
+  };
+
+  const handleCopyProps = () => {
+    const updated = buildUpdatedMap();
+    if (!updated) return;
+    localStorage.setItem(MAP_PROPS_CLIPBOARD_KEY, JSON.stringify(updated));
+    setInfoMsg('Свойства карты скопированы в буфер OpenOLS.');
+  };
+
+  const handlePasteProps = () => {
+    const raw = localStorage.getItem(MAP_PROPS_CLIPBOARD_KEY);
+    if (!raw) {
+      setErrorMsg('Буфер свойств пуст. Сначала скопируйте свойства другой карты.');
+      return;
+    }
+    try {
+      const src = JSON.parse(raw) as MapDefinition;
+      setUnit(src.unit || '-');
+      setCols(String(src.cols));
+      setRows(String(src.rows));
+      setDataOrg(toDataOrg(src.data_type, src.byte_order));
+      setSignedFlag(Boolean(src.show_sign || src.data_type.startsWith('i')));
+      setSkipBytes(String(src.skip_bytes ?? 0));
+      setSkipBytesPerLine(String(src.skip_bytes_per_line ?? 0));
+      setNumberFormat(src.number_format === 'hex' ? 'hex' : src.number_format === 'binary' ? 'binary' : 'decimal');
+      setFactor(String(src.formula.factor));
+      setDenominator(String(src.formula.denominator ?? 1));
+      setOffset(String(src.formula.offset));
+      setReciprocal(Boolean(src.formula.reciprocal));
+      setPrecision(String(src.formula.precision));
+      setLayout(src.layout);
+      setXUnit(src.x_axis.unit);
+      setXFactor(String(src.x_axis.formula.factor));
+      setXOffset(String(src.x_axis.formula.offset));
+      setYUnit(src.y_axis.unit);
+      setYFactor(String(src.y_axis.formula.factor));
+      setYOffset(String(src.y_axis.formula.offset));
+      setInfoMsg(`Свойства вставлены из «${src.name}» (адрес сохранён текущий).`);
+    } catch {
+      setErrorMsg('Не удалось прочитать буфер свойств.');
     }
   };
 
@@ -683,207 +1019,754 @@ export const MapPropertiesModal: React.FC<MapPropertiesModalProps> = ({
     }
   };
 
+  const renderAxisTab = (axisKind: 'X' | 'Y') => {
+    const isX = axisKind === 'X';
+    const aName = isX ? xName : yName;
+    const setAName = isX ? setXName : setYName;
+    const aDesc = isX ? xDesc : yDesc;
+    const setADesc = isX ? setXDesc : setYDesc;
+    const aUnit = isX ? xUnit : yUnit;
+    const setAUnit = isX ? setXUnit : setYUnit;
+    const aSigId = isX ? xSigId : ySigId;
+    const setASigId = isX ? setXSigId : setYSigId;
+    const aSource = isX ? xSource : ySource;
+    const setASource = isX ? setXSource : setYSource;
+    const aAddr = isX ? xAddrHex : yAddrHex;
+    const setAAddr = isX ? setXAddrHex : setYAddrHex;
+    const aOrg = isX ? xOrg : yOrg;
+    const setAOrg = isX ? setXOrg : setYOrg;
+    const aSigned = isX ? xSigned : ySigned;
+    const setASigned = isX ? setXSigned : setYSigned;
+    const aFactor = isX ? xFactor : yFactor;
+    const setAFactor = isX ? setXFactor : setYFactor;
+    const aDenom = isX ? xDenom : yDenom;
+    const setADenom = isX ? setXDenom : setYDenom;
+    const aOffset = isX ? xOffset : yOffset;
+    const setAOffset = isX ? setXOffset : setYOffset;
+    const aRecip = isX ? xRecip : yRecip;
+    const setARecip = isX ? setXRecip : setYRecip;
+    const aPrec = isX ? xPrecision : yPrecision;
+    const setAPrec = isX ? setXPrecision : setYPrecision;
+    const aRev = isX ? xReversed : yReversed;
+    const setARev = isX ? setXReversed : setYReversed;
+    const aFixed = isX ? xFixedText : yFixedText;
+    const setAFixed = isX ? setXFixedText : setYFixedText;
+
+    return (
+      <div className="winols-prop-grid">
+        <div className="winols-prop-row">
+          <label>Имя оси {axisKind}:</label>
+          <input className="input-ctrl" value={aName} onChange={(e) => setAName(e.target.value)} />
+        </div>
+        <div className="winols-prop-row">
+          <label>Описание:</label>
+          <input className="input-ctrl" value={aDesc} onChange={(e) => setADesc(e.target.value)} placeholder="-" />
+        </div>
+        <div className="winols-prop-row">
+          <label>Ед.измер. / Id:</label>
+          <div className="winols-inline-pair">
+            <input
+              className="input-ctrl"
+              list="winols-units-list"
+              value={aUnit}
+              onChange={(e) => setAUnit(e.target.value)}
+              style={{ flex: 1 }}
+            />
+            <span className="winols-sub-lbl">Id:</span>
+            <input
+              className="input-ctrl mono"
+              value={aSigId}
+              onChange={(e) => setASigId(e.target.value)}
+              style={{ flex: 1 }}
+              placeholder="ID"
+            />
+          </div>
+        </div>
+        <div className="winols-prop-row">
+          <label>Источник данных:</label>
+          <select
+            className="select-ctrl"
+            value={aSource}
+            onChange={(e) => setASource(e.target.value as AxisSource)}
+          >
+            <option value="index">Индексы 0..N (Авто)</option>
+            <option value="address">EPROM / Из прошивки (HEX-адрес)</option>
+            <option value="fixed">Фиксированные значения (вручную)</option>
+          </select>
+        </div>
+
+        {aSource === 'address' && (
+          <>
+            <div className="winols-prop-row">
+              <label>Начальный адрес:</label>
+              <div className="winols-addr-group">
+                <input
+                  className="input-ctrl mono"
+                  value={aAddr}
+                  onChange={(e) => setAAddr(e.target.value)}
+                  placeholder="18EBF0"
+                />
+                <button
+                  type="button"
+                  className="btn-mini"
+                  onClick={() => stepAddress(aAddr, -elemSizeFromOrg(aOrg), setAAddr)}
+                  title="Сдвинуть назад"
+                >
+                  &lt;
+                </button>
+                <button
+                  type="button"
+                  className="btn-mini"
+                  onClick={() => stepAddress(aAddr, elemSizeFromOrg(aOrg), setAAddr)}
+                  title="Сдвинуть вперёд"
+                >
+                  &gt;
+                </button>
+                <button
+                  type="button"
+                  className="btn-mini"
+                  disabled={cursorAddress === undefined}
+                  onClick={() => {
+                    if (cursorAddress !== undefined) {
+                      setAAddr(cursorAddress.toString(16).toUpperCase());
+                    }
+                  }}
+                >
+                  От курсора в hex-дампе
+                </button>
+              </div>
+            </div>
+            <div className="winols-prop-row">
+              <label>Data organization:</label>
+              <div className="winols-inline-pair">
+                <select
+                  className="select-ctrl"
+                  style={{ flex: 1 }}
+                  value={aOrg}
+                  onChange={(e) => setAOrg(e.target.value as WinOlsDataOrg)}
+                >
+                  <option value="8bit">8 Бит</option>
+                  <option value="16lohi">16 Бит (LoHi)</option>
+                  <option value="16hilo">16 Бит (HiLo)</option>
+                  <option value="32lohi">32 Бит (LoHi)</option>
+                  <option value="32hilo">32 Бит (HiLo)</option>
+                  <option value="f32lohi">32 Бит Float (LoHi)</option>
+                  <option value="f32hilo">32 Бит Float (HiLo)</option>
+                </select>
+                <label className="winols-chk">
+                  <input
+                    type="checkbox"
+                    checked={aSigned}
+                    onChange={(e) => setASigned(e.target.checked)}
+                  />
+                  <span>Знак</span>
+                </label>
+              </div>
+            </div>
+          </>
+        )}
+
+        {aSource === 'fixed' && (
+          <div className="winols-prop-row">
+            <label>Значения (через запятую):</label>
+            <input
+              className="input-ctrl mono"
+              value={aFixed}
+              onChange={(e) => setAFixed(e.target.value)}
+              placeholder="800, 1000, 1500, 2000, 2500, 3000, 4000"
+            />
+          </div>
+        )}
+
+        <div className="winols-formula-box">
+          <div className="winols-formula-flags">
+            <label className="winols-chk">
+              <input type="checkbox" checked={aRecip} onChange={(e) => setARecip(e.target.checked)} />
+              <span>Обратный (1/x)</span>
+            </label>
+            <label className="winols-chk">
+              <input type="checkbox" checked={aRev} onChange={(e) => setARev(e.target.checked)} />
+              <span>Обратный порядок (Зеркало)</span>
+            </label>
+          </div>
+          <div className="winols-fraction">
+            <span>Значение *</span>
+            <div className="winols-frac-stack">
+              <input
+                className="input-ctrl mono"
+                value={aFactor}
+                onChange={(e) => setAFactor(e.target.value)}
+                title="Множитель"
+              />
+              <div className="winols-frac-bar" />
+              <input
+                className="input-ctrl mono"
+                value={aDenom}
+                onChange={(e) => setADenom(e.target.value)}
+                title="Делитель"
+              />
+            </div>
+            <span>+</span>
+            <input
+              className="input-ctrl mono"
+              style={{ width: 78 }}
+              value={aOffset}
+              onChange={(e) => setAOffset(e.target.value)}
+              title="Смещение"
+            />
+          </div>
+        </div>
+
+        <div className="winols-prop-row">
+          <label>Точность и пресеты:</label>
+          <div className="winols-inline-pair">
+            <input
+              type="number"
+              min={0}
+              max={6}
+              className="input-ctrl mono"
+              style={{ width: 64 }}
+              value={aPrec}
+              onChange={(e) => setAPrec(e.target.value)}
+            />
+            <div className="winols-preset-pad">
+              <button type="button" className="btn-mini" onClick={() => { setAFactor('1'); setADenom('1'); setAOffset('0'); setAUnit('rpm'); setAPrec('0'); }}>rpm</button>
+              <button type="button" className="btn-mini" onClick={() => { setAFactor('0.01'); setADenom('1'); setAOffset('0'); setAUnit('mg/str'); setAPrec('1'); }}>mg</button>
+              <button type="button" className="btn-mini" onClick={() => { setAFactor('0.1'); setADenom('1'); setAOffset('-273.1'); setAUnit('°C'); setAPrec('1'); }}>°C</button>
+              <button type="button" className="btn-mini" onClick={() => { setAFactor('0.01'); setADenom('1'); setAOffset('0'); setAUnit('%'); setAPrec('1'); }}>%</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card wide" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header-row">
-          <h3>Свойства и структура калибровочной карты</h3>
-          <button className="btn-secondary" onClick={onClose}>
-            ✕ Закрыть
+    <div className="modal-backdrop winols-props-backdrop" onClick={onClose}>
+      <div
+        className="modal-card winols-props-window"
+        style={{ transform: `translate(${dragPos.x}px, ${dragPos.y}px)` }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <datalist id="winols-names-list">
+          {QUICK_MAP_NAMES.map((n) => (
+            <option key={n} value={n} />
+          ))}
+        </datalist>
+        <datalist id="winols-units-list">
+          {QUICK_UNITS.map((u) => (
+            <option key={u} value={u} />
+          ))}
+        </datalist>
+
+        <div
+          className="winols-props-titlebar"
+          onMouseDown={onTitleMouseDown}
+          title="Перетащите окно в сторону, чтобы видеть карту на фоне"
+        >
+          <span>Свойство для... — {name || 'Карта'}</span>
+          <button type="button" className="winols-close-x" onClick={onClose} title="Закрыть (Esc)">
+            ✕
           </button>
         </div>
 
-        {errorMsg && <div className="error-banner">{errorMsg}</div>}
+        <div className="winols-props-tabs" role="tablist">
+          {(
+            [
+              ['map', 'Карта'],
+              ['xaxis', 'X-Ось'],
+              ['yaxis', 'Y-Ось'],
+              ['comment', 'Комментарий'],
+              ['tools', 'Tools'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === id}
+              className={`winols-tab-btn ${activeTab === id ? 'active' : ''}`}
+              onClick={() => setActiveTab(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
 
-        <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div className="form-grid">
-            <label className="form-field">
-              <span>Название карты:</span>
-              <input className="input-ctrl" value={name} onChange={(e) => setName(e.target.value)} required />
-            </label>
-            <label className="form-field">
-              <span>Папка / Категория:</span>
-              <input className="input-ctrl" value={category} onChange={(e) => setCategory(e.target.value)} />
-            </label>
-            <label className="form-field">
-              <span>HEX-адрес данных:</span>
-              <input className="input-ctrl mono" value={addrHex} onChange={(e) => setAddrHex(e.target.value)} />
-            </label>
-            <label className="form-field">
-              <span>Единица измерения Z:</span>
-              <input className="input-ctrl" value={unit} onChange={(e) => setUnit(e.target.value)} />
-            </label>
-            <label className="form-field">
-              <span>Столбцов (Cols / X):</span>
-              <input type="number" min={1} max={128} className="input-ctrl" value={cols} onChange={(e) => setCols(e.target.value)} />
-            </label>
-            <label className="form-field">
-              <span>Строк (Rows / Y):</span>
-              <input type="number" min={1} max={128} className="input-ctrl" value={rows} onChange={(e) => setRows(e.target.value)} />
-            </label>
-            <label className="form-field">
-              <span>Тип данных:</span>
-              <select className="select-ctrl" value={dataType} onChange={(e) => setDataType(e.target.value as DataType)}>
-                <option value="u8">8-bit Unsigned (u8)</option>
-                <option value="i8">8-bit Signed (i8)</option>
-                <option value="u16">16-bit Unsigned (u16)</option>
-                <option value="i16">16-bit Signed (i16)</option>
-                <option value="u32">32-bit Unsigned (u32)</option>
-                <option value="i32">32-bit Signed (i32)</option>
-                <option value="f32">32-bit Float (f32)</option>
-              </select>
-            </label>
-            <label className="form-field">
-              <span>Порядок байт и обход:</span>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <select className="select-ctrl" style={{ flex: 1 }} value={byteOrder} onChange={(e) => setByteOrder(e.target.value as ByteOrder)}>
-                  <option value="lohi">LoHi (LE)</option>
-                  <option value="hilo">HiLo (BE)</option>
-                </select>
-                <select className="select-ctrl" style={{ flex: 1 }} value={layout} onChange={(e) => setLayout(e.target.value as MatrixLayout)}>
-                  <option value="row_major">Row-Major</option>
-                  <option value="col_major">Col-Major</option>
+        {errorMsg && <div className="error-banner" style={{ margin: '8px 12px 0' }}>{errorMsg}</div>}
+        {infoMsg && <div className="ok-banner" style={{ margin: '8px 12px 0' }}>{infoMsg}</div>}
+
+        <form onSubmit={handleSave} className="winols-props-body">
+          {activeTab === 'map' && (
+            <div className="winols-prop-grid">
+              <div className="winols-prop-row">
+                <label>Имя:</label>
+                <div className="winols-inline-pair">
+                  <input
+                    className="input-ctrl"
+                    list="winols-names-list"
+                    style={{ flex: 1 }}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="winols-prop-row">
+                <label>Описание:</label>
+                <input
+                  className="input-ctrl"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                />
+              </div>
+
+              <div className="winols-prop-row">
+                <label>Ед.измер.:</label>
+                <div className="winols-inline-pair">
+                  <input
+                    className="input-ctrl"
+                    list="winols-units-list"
+                    style={{ flex: 1 }}
+                    value={unit}
+                    onChange={(e) => setUnit(e.target.value)}
+                  />
+                  <span className="winols-sub-lbl">Id:</span>
+                  <input
+                    className="input-ctrl mono"
+                    style={{ flex: 1 }}
+                    value={signatureId}
+                    onChange={(e) => setSignatureId(e.target.value)}
+                    placeholder="Signature ID"
+                  />
+                </div>
+              </div>
+
+              <div className="winols-prop-row">
+                <label>Skip bytes per line:</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={4096}
+                  className="input-ctrl mono"
+                  style={{ width: 110 }}
+                  value={skipBytesPerLine}
+                  onChange={(e) => setSkipBytesPerLine(e.target.value)}
+                />
+              </div>
+
+              <div className="winols-prop-row">
+                <label>Начальный адрес:</label>
+                <div className="winols-addr-group">
+                  <input
+                    className="input-ctrl mono"
+                    value={addrHex}
+                    onChange={(e) => setAddrHex(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn-mini"
+                    onClick={() => stepAddress(addrHex, -elemSizeFromOrg(dataOrg), setAddrHex)}
+                    title="Уменьшить адрес на размер элемента"
+                  >
+                    &lt;
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-mini"
+                    onClick={() => stepAddress(addrHex, elemSizeFromOrg(dataOrg), setAddrHex)}
+                    title="Увеличить адрес на размер элемента"
+                  >
+                    &gt;
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-mini"
+                    disabled={cursorAddress === undefined}
+                    onClick={() => {
+                      if (cursorAddress !== undefined) {
+                        setAddrHex(cursorAddress.toString(16).toUpperCase());
+                      }
+                    }}
+                    title={
+                      cursorAddress !== undefined
+                        ? `Подставить 0x${cursorAddress.toString(16).toUpperCase()}`
+                        : 'Нет активного курсора в hex-дампе'
+                    }
+                  >
+                    От курсора в hex-дампе
+                  </button>
+                </div>
+              </div>
+
+              <div className="winols-prop-row">
+                <label>Тип:</label>
+                <select
+                  className="select-ctrl"
+                  value={mapType}
+                  onChange={(e) => {
+                    const v = e.target.value as '1' | '2' | '3';
+                    setMapType(v);
+                    if (v === '1') {
+                      setCols('1');
+                      setRows('1');
+                    } else if (v === '2' && parseInt(rows, 10) > 1 && parseInt(cols, 10) > 1) {
+                      setRows('1');
+                    }
+                  }}
+                >
+                  <option value="1">Одномерная (1D / Константа)</option>
+                  <option value="2">Двумерная (2D / Кривая)</option>
+                  <option value="3">Многомерная (3D / Карта)</option>
                 </select>
               </div>
-            </label>
-            <label className="form-field">
-              <span>Множитель Z (Factor):</span>
-              <input className="input-ctrl mono" value={factor} onChange={(e) => setFactor(e.target.value)} />
-            </label>
-            <label className="form-field">
-              <span>Смещение Z (Offset) и Знаков:</span>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <input className="input-ctrl mono" style={{ flex: 1 }} value={offset} onChange={(e) => setOffset(e.target.value)} />
-                <input type="number" min={0} max={6} className="input-ctrl mono" style={{ width: 64 }} value={precision} onChange={(e) => setPrecision(e.target.value)} title="Знаков после запятой" />
-              </div>
-            </label>
-          </div>
 
-          <div className="form-grid">
-            <div className="modal-section-box">
-              <h4>Ось X (Столбцы)</h4>
-              <div className="form-grid">
-                <label className="form-field">
-                  <span>Имя:</span>
-                  <input className="input-ctrl" value={xName} onChange={(e) => setXName(e.target.value)} />
-                </label>
-                <label className="form-field">
-                  <span>Ед. изм.:</span>
-                  <input className="input-ctrl" value={xUnit} onChange={(e) => setXUnit(e.target.value)} />
-                </label>
-                <label className="form-field">
-                  <span>Источник:</span>
-                  <select className="select-ctrl" value={xSource} onChange={(e) => setXSource(e.target.value as AxisSource)}>
-                    <option value="index">Индексы 0..N</option>
-                    <option value="fixed">Фиксированный массив</option>
-                    <option value="address">Из прошивки (HEX)</option>
+              <div className="winols-prop-row">
+                <label>Столбец x строки:</label>
+                <div className="winols-inline-pair">
+                  <input
+                    type="number"
+                    min={1}
+                    max={1024}
+                    className="input-ctrl mono"
+                    style={{ width: 96 }}
+                    value={cols}
+                    onChange={(e) => setCols(e.target.value)}
+                  />
+                  <span className="winols-sub-lbl">x</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={1024}
+                    className="input-ctrl mono"
+                    style={{ width: 96 }}
+                    value={rows}
+                    onChange={(e) => setRows(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="winols-prop-row">
+                <label>Data organization:</label>
+                <div className="winols-inline-pair">
+                  <select
+                    className="select-ctrl"
+                    style={{ flex: 1 }}
+                    value={dataOrg}
+                    onChange={(e) => setDataOrg(e.target.value as WinOlsDataOrg)}
+                  >
+                    <option value="8bit">8 Бит</option>
+                    <option value="16lohi">16 Бит (LoHi)</option>
+                    <option value="16hilo">16 Бит (HiLo)</option>
+                    <option value="32lohi">32 Бит (LoHi)</option>
+                    <option value="32hilo">32 Бит (HiLo)</option>
+                    <option value="f32lohi">32 Бит Float (LoHi)</option>
+                    <option value="f32hilo">32 Бит Float (HiLo)</option>
                   </select>
-                </label>
-                <label className="form-field">
-                  <span>Адрес оси X:</span>
-                  <input className="input-ctrl mono" value={xAddrHex} onChange={(e) => setXAddrHex(e.target.value)} disabled={xSource !== 'address'} placeholder="0x..." />
-                </label>
-                <label className="form-field">
-                  <span>Factor X:</span>
-                  <input className="input-ctrl mono" value={xFactor} onChange={(e) => setXFactor(e.target.value)} />
-                </label>
-                <label className="form-field">
-                  <span>Offset X:</span>
-                  <input className="input-ctrl mono" value={xOffset} onChange={(e) => setXOffset(e.target.value)} />
-                </label>
+                  <span className="winols-sub-lbl">Пропустить:</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={64}
+                    className="input-ctrl mono"
+                    style={{ width: 64 }}
+                    value={skipBytes}
+                    onChange={(e) => setSkipBytes(e.target.value)}
+                  />
+                </div>
               </div>
-            </div>
 
-            <div className="modal-section-box">
-              <h4>Ось Y (Строки)</h4>
-              <div className="form-grid">
-                <label className="form-field">
-                  <span>Имя:</span>
-                  <input className="input-ctrl" value={yName} onChange={(e) => setYName(e.target.value)} />
-                </label>
-                <label className="form-field">
-                  <span>Ед. изм.:</span>
-                  <input className="input-ctrl" value={yUnit} onChange={(e) => setYUnit(e.target.value)} />
-                </label>
-                <label className="form-field">
-                  <span>Источник:</span>
-                  <select className="select-ctrl" value={ySource} onChange={(e) => setYSource(e.target.value as AxisSource)}>
-                    <option value="index">Индексы 0..N</option>
-                    <option value="fixed">Фиксированный массив</option>
-                    <option value="address">Из прошивки (HEX)</option>
+              <div className="winols-prop-row">
+                <label>Числовой формат:</label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
+                  <select
+                    className="select-ctrl"
+                    value={numberFormat}
+                    onChange={(e) => setNumberFormat(e.target.value as 'decimal' | 'hex' | 'binary')}
+                  >
+                    <option value="decimal">Десят. (Base 10 System)</option>
+                    <option value="hex">Шестнадц. (Base 16 System)</option>
+                    <option value="binary">Бинарный (Base 2 Системы)</option>
                   </select>
-                </label>
-                <label className="form-field">
-                  <span>Адрес оси Y:</span>
-                  <input className="input-ctrl mono" value={yAddrHex} onChange={(e) => setYAddrHex(e.target.value)} disabled={ySource !== 'address'} placeholder="0x..." />
-                </label>
-                <label className="form-field">
-                  <span>Factor Y:</span>
-                  <input className="input-ctrl mono" value={yFactor} onChange={(e) => setYFactor(e.target.value)} />
-                </label>
-                <label className="form-field">
-                  <span>Offset Y:</span>
-                  <input className="input-ctrl mono" value={yOffset} onChange={(e) => setYOffset(e.target.value)} />
-                </label>
+                  <div className="winols-chk-grid">
+                    <label className="winols-chk">
+                      <input
+                        type="checkbox"
+                        checked={signedFlag}
+                        onChange={(e) => setSignedFlag(e.target.checked)}
+                      />
+                      <span>Знак</span>
+                    </label>
+                    <label className="winols-chk">
+                      <input
+                        type="checkbox"
+                        checked={showDiff}
+                        onChange={(e) => setShowDiff(e.target.checked)}
+                      />
+                      <span>Разность</span>
+                    </label>
+                    <label className="winols-chk">
+                      <input
+                        type="checkbox"
+                        checked={showOrig}
+                        onChange={(e) => setShowOrig(e.target.checked)}
+                      />
+                      <span>Оригинальные значен.</span>
+                    </label>
+                    <label className="winols-chk">
+                      <input
+                        type="checkbox"
+                        checked={showPercent}
+                        onChange={(e) => setShowPercent(e.target.checked)}
+                      />
+                      <span>Проценты (%)</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div className="winols-prop-row">
+                <label>Правая сторона:</label>
+                <select
+                  className="select-ctrl"
+                  value={rightPanel}
+                  onChange={(e) => setRightPanel(e.target.value as 'bars' | 'none')}
+                >
+                  <option value="bars">Диаграммы</option>
+                  <option value="none">Скрыть</option>
+                </select>
+              </div>
+
+              <div className="winols-prop-row">
+                <label>Диапазон:</label>
+                <div className="winols-inline-pair">
+                  <input
+                    className="input-ctrl mono"
+                    style={{ width: 92 }}
+                    value={minPhys}
+                    onChange={(e) => setMinPhys(e.target.value)}
+                    placeholder="0"
+                  />
+                  <span className="winols-sub-lbl">..</span>
+                  <input
+                    className="input-ctrl mono"
+                    style={{ width: 98 }}
+                    value={maxPhys}
+                    onChange={(e) => setMaxPhys(e.target.value)}
+                    placeholder="65535"
+                  />
+                  <button type="button" className="btn-mini" onClick={handleAutoRange}>
+                    Авто
+                  </button>
+                </div>
+              </div>
+
+              <div className="winols-formula-box">
+                <div className="winols-formula-flags">
+                  <label className="winols-chk">
+                    <input
+                      type="checkbox"
+                      checked={useFactorOffset}
+                      onChange={(e) => setUseFactorOffset(e.target.checked)}
+                    />
+                    <span>Множитель, отклон.</span>
+                  </label>
+                  <label className="winols-chk">
+                    <input
+                      type="checkbox"
+                      checked={reciprocal}
+                      disabled={!useFactorOffset}
+                      onChange={(e) => setReciprocal(e.target.checked)}
+                    />
+                    <span>Обратный</span>
+                  </label>
+                </div>
+                <div className="winols-fraction">
+                  <span>Значение *</span>
+                  <div className="winols-frac-stack">
+                    <input
+                      className="input-ctrl mono"
+                      disabled={!useFactorOffset}
+                      value={factor}
+                      onChange={(e) => setFactor(e.target.value)}
+                      title="Множитель (числитель)"
+                    />
+                    <div className="winols-frac-bar" />
+                    <input
+                      className="input-ctrl mono"
+                      disabled={!useFactorOffset}
+                      value={denominator}
+                      onChange={(e) => setDenominator(e.target.value)}
+                      title="Делитель (знаменатель)"
+                    />
+                  </div>
+                  <span>+</span>
+                  <input
+                    className="input-ctrl mono"
+                    style={{ width: 78 }}
+                    disabled={!useFactorOffset}
+                    value={offset}
+                    onChange={(e) => setOffset(e.target.value)}
+                    title="Смещение (Offset)"
+                  />
+                </div>
+              </div>
+
+              <div className="winols-prop-row">
+                <label>Точность / Пресеты:</label>
+                <div className="winols-inline-pair" style={{ justifyContent: 'space-between' }}>
+                  <input
+                    type="number"
+                    min={0}
+                    max={6}
+                    className="input-ctrl mono"
+                    style={{ width: 64 }}
+                    value={precision}
+                    onChange={(e) => setPrecision(e.target.value)}
+                    title="Знаков после запятой"
+                  />
+                  <div className="winols-preset-pad">
+                    <button type="button" className="btn-mini" onClick={() => applyQuickPreset('bar')}>Bar</button>
+                    <button type="button" className="btn-mini" onClick={() => applyQuickPreset('degC')}>°C</button>
+                    <button type="button" className="btn-mini" onClick={() => applyQuickPreset('one')}>1</button>
+                    <button type="button" className="btn-mini" onClick={() => applyQuickPreset('pct')}>%</button>
+                    <button type="button" className="btn-mini" onClick={() => applyQuickPreset('fx')}>f(x)</button>
+                    <button type="button" className="btn-mini" onClick={() => applyQuickPreset('rpm')}>rpm</button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="winols-prop-row">
+                <label style={{ color: '#60a5fa' }}>Offset map:</label>
+                <select
+                  className="select-ctrl"
+                  value={offsetMapId}
+                  onChange={(e) => setOffsetMapId(e.target.value)}
+                >
+                  <option value="">(нет)</option>
+                  {allMaps
+                    .filter((m) => m.id !== mapDef.id)
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} (0x{m.address.toString(16).toUpperCase()})
+                      </option>
+                    ))}
+                </select>
               </div>
             </div>
-          </div>
+          )}
 
-          <div className="form-grid">
-            <label className="form-field">
-              <span>Адреса дубликатов Codeblock (через запятую):</span>
-              <input className="input-ctrl mono" value={dupsText} onChange={(e) => setDupsText(e.target.value)} placeholder="0x71000, 0x79000" />
-            </label>
-            <label className="form-field">
-              <span>Описание / инженерная заметка:</span>
-              <input className="input-ctrl" value={description} onChange={(e) => setDescription(e.target.value)} />
-            </label>
-          </div>
+          {activeTab === 'xaxis' && renderAxisTab('X')}
+          {activeTab === 'yaxis' && renderAxisTab('Y')}
 
-          <div className="modal-section-box">
-            <h4>WinOLS properties (Signature / Data source / Format)</h4>
-            <div className="form-grid">
-              <label className="form-field">
-                <span>Signature ID:</span>
-                <input className="input-ctrl mono" value={signatureId} onChange={(e) => setSignatureId(e.target.value)} placeholder="CD46" />
-              </label>
-              <label className="form-field">
-                <span>Data source:</span>
-                <input className="input-ctrl" value={dataSource} onChange={(e) => setDataSource(e.target.value)} placeholder="Epson" />
-              </label>
-              <label className="form-field">
-                <span>Number format:</span>
-                <select className="select-ctrl" value={numberFormat} onChange={(e) => setNumberFormat(e.target.value as 'decimal' | 'hex' | 'signed')}>
-                  <option value="decimal">Decimal (Base 10)</option>
-                  <option value="hex">Hexadecimal</option>
-                  <option value="signed">Signed</option>
-                </select>
-              </label>
-              <label className="form-field">
-                <span>Skip bytes:</span>
-                <input className="input-ctrl mono" value={skipBytes} onChange={(e) => setSkipBytes(e.target.value)} />
-              </label>
-              <label className="form-field">
-                <span>Epson factor:</span>
-                <input className="input-ctrl mono" value={epsonFactor} onChange={(e) => setEpsonFactor(e.target.value)} />
-              </label>
-              <label className="form-field">
-                <span>Stat address (HEX):</span>
-                <input className="input-ctrl mono" value={statAddrHex} onChange={(e) => setStatAddrHex(e.target.value)} placeholder="0x..." />
-              </label>
+          {activeTab === 'comment' && (
+            <div className="winols-prop-grid">
+              <div className="winols-prop-row">
+                <label>Папка / Категория:</label>
+                <input
+                  className="input-ctrl"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                />
+              </div>
+              <div className="winols-prop-row" style={{ alignItems: 'flex-start' }}>
+                <label>Комментарий:</label>
+                <textarea
+                  className="input-ctrl"
+                  rows={7}
+                  style={{ width: '100%', resize: 'vertical', fontFamily: 'inherit' }}
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  placeholder="Заметки калибровщика по карте, режимам работы ЭБУ, предельным значениям..."
+                />
+              </div>
+              <div className="winols-prop-row">
+                <label>Дубликаты Codeblock:</label>
+                <input
+                  className="input-ctrl mono"
+                  value={dupsText}
+                  onChange={(e) => setDupsText(e.target.value)}
+                  placeholder="0x71000, 0x79000"
+                />
+              </div>
+              <div className="winols-prop-row">
+                <label>Источник (Data source):</label>
+                <input
+                  className="input-ctrl"
+                  value={dataSource}
+                  onChange={(e) => setDataSource(e.target.value)}
+                  placeholder="EPROM"
+                />
+              </div>
             </div>
-          </div>
+          )}
 
-          <div className="modal-actions" style={{ justifyContent: 'space-between' }}>
-            <button type="button" className="btn btn-danger" disabled={busy} onClick={handleDelete}>
-              Удалить карту из проекта
+          {activeTab === 'tools' && (
+            <div className="winols-prop-grid">
+              <div className="winols-prop-row">
+                <label>Порядок обхода:</label>
+                <select
+                  className="select-ctrl"
+                  value={layout}
+                  onChange={(e) => setLayout(e.target.value as MatrixLayout)}
+                >
+                  <option value="row_major">Row-Major (по строкам — Bosch / Siemens)</option>
+                  <option value="col_major">Col-Major (по столбцам — Denso / Motorola)</option>
+                </select>
+              </div>
+              <div className="winols-tools-actions">
+                <button type="button" className="btn-secondary" onClick={handleSwapAxes}>
+                  ⇄ Поменять оси X и Y местами
+                </button>
+                <button type="button" className="btn-secondary" onClick={handleCopyProps}>
+                  📋 Копировать свойства карты (Ctrl+Alt+C)
+                </button>
+                <button type="button" className="btn-secondary" onClick={handlePasteProps}>
+                  📥 Вставить свойства карты
+                </button>
+                <button
+                  type="button"
+                  className="btn-danger"
+                  disabled={busy}
+                  onClick={handleDelete}
+                >
+                  🗑 Удалить карту из проекта
+                </button>
+              </div>
+            </div>
+          )}
+
+          {showHelp && (
+            <div className="winols-help-box">
+              <strong>Горячие клавиши WinOLS:</strong> <code>Alt+Enter</code> — открыть свойства карты;{' '}
+              <code>ПКМ по таблице → Свойства...</code> — контекстное меню; перетащите заголовок окна,
+              чтобы сдвинуть его в сторону и нажать <strong>Применить</strong> для живого предпросмотра.
+            </div>
+          )}
+
+          <div className="winols-props-footer">
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={busy}
+              onClick={() => void persistMap(false)}
+            >
+              Применить
             </button>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="btn btn-danger" onClick={onClose}>
+              <button type="submit" className="btn-primary" disabled={busy}>
+                OK
+              </button>
+              <button type="button" className="btn-secondary" onClick={onClose}>
                 Отмена
               </button>
-              <button type="submit" className="btn-primary" disabled={busy}>
-                Сохранить свойства
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setShowHelp((v) => !v)}
+              >
+                Справка
               </button>
             </div>
           </div>

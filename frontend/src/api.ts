@@ -1,4 +1,5 @@
 import type {
+  BatchMathResult,
   ByteOrder,
   ChecksumBlockResult,
   ChecksumPreset,
@@ -11,6 +12,7 @@ import type {
   FileProtectionStatus,
   FirmwareVersionInfo,
   FunktionsrahmenItem,
+  MapCopyValuesRequest,
   MapDataPayload,
   MapDefinition,
   MapStatsResponse,
@@ -527,5 +529,32 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ preset_id: presetId }).toString(),
+    }),
+
+  batchMapMath: (
+    projectId: string,
+    op: MathOpType,
+    value: number,
+    cells: [number, number][],
+    syncDuplicates: boolean,
+    targets: { map_id: string; cells?: [number, number][] | null; value?: number | null }[]
+  ) =>
+    requestJson<BatchMathResult[]>(`/projects/${projectId}/maps/batch-math`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        operation: op,
+        value,
+        cells,
+        sync_duplicates: syncDuplicates,
+        targets,
+      }),
+    }),
+
+  copyMapValues: (projectId: string, req: MapCopyValuesRequest) =>
+    requestJson<MapDataPayload>(`/projects/${projectId}/maps/copy-values`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req),
     }),
 };
