@@ -89,6 +89,29 @@ const MdiMapWindowBody: React.FC<{
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   const mapScrollRef = useRef<HTMLDivElement | null>(null);
   const dragPtrRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const initialShapeRef = useRef<{
+    mapId: string;
+    cols: number;
+    rows: number;
+    dimensions: 1 | 2 | 3;
+    layout: MapDefinition['layout'];
+  }>({
+    mapId: mapDef.id,
+    cols: mapDef.cols,
+    rows: mapDef.rows,
+    dimensions: mapDef.dimensions,
+    layout: mapDef.layout,
+  });
+
+  if (initialShapeRef.current.mapId !== mapDef.id) {
+    initialShapeRef.current = {
+      mapId: mapDef.id,
+      cols: mapDef.cols,
+      rows: mapDef.rows,
+      dimensions: mapDef.dimensions,
+      layout: mapDef.layout,
+    };
+  }
 
   // Global mouseup + smooth edge auto-scroll when dragging selection in large maps
   useEffect(() => {
@@ -240,7 +263,8 @@ const MdiMapWindowBody: React.FC<{
 
   const reshapeCols = (nextCols: number) => {
     const c = Math.max(1, Math.min(64, nextCols));
-    const total = Math.max(1, mapDef.rows * mapDef.cols);
+    const orig = initialShapeRef.current;
+    const total = Math.max(1, orig.rows * orig.cols);
     const r = Math.max(1, Math.min(1024, Math.ceil(total / c)));
     const dims: 1 | 2 | 3 = r === 1 && c === 1 ? 1 : r === 1 || c === 1 ? 2 : 3;
     void onQuickUpdateDef({
@@ -250,6 +274,19 @@ const MdiMapWindowBody: React.FC<{
       dimensions: dims,
       x_axis: { ...mapDef.x_axis, length: c },
       y_axis: { ...mapDef.y_axis, length: r },
+    });
+  };
+
+  const restoreInitialShape = () => {
+    const orig = initialShapeRef.current;
+    void onQuickUpdateDef({
+      ...mapDef,
+      cols: orig.cols,
+      rows: orig.rows,
+      dimensions: orig.dimensions,
+      layout: orig.layout,
+      x_axis: { ...mapDef.x_axis, length: orig.cols },
+      y_axis: { ...mapDef.y_axis, length: orig.rows },
     });
   };
 
@@ -379,6 +416,24 @@ const MdiMapWindowBody: React.FC<{
             title="Увеличить число столбцов (клавиша M)"
           >
             +ст
+          </button>
+          <button
+            className={`mdi-tiny-btn ${
+              mapDef.cols !== initialShapeRef.current.cols ||
+              mapDef.rows !== initialShapeRef.current.rows ||
+              mapDef.layout !== initialShapeRef.current.layout
+                ? 'accent'
+                : ''
+            }`}
+            disabled={
+              mapDef.cols === initialShapeRef.current.cols &&
+              mapDef.rows === initialShapeRef.current.rows &&
+              mapDef.layout === initialShapeRef.current.layout
+            }
+            onClick={restoreInitialShape}
+            title={`Вернуть исходную форму карты (${initialShapeRef.current.cols}×${initialShapeRef.current.rows})`}
+          >
+            ↩ {initialShapeRef.current.cols}×{initialShapeRef.current.rows}
           </button>
           <span className="mdi-sep" />
           <button
