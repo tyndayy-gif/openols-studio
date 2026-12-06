@@ -691,6 +691,8 @@ const MdiHexdumpWindowBody: React.FC<{
   refreshTrigger,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hexBodyRef = useRef<HTMLDivElement | null>(null);
+  const lastMouseYRef = useRef<number>(0);
   const [cols, setCols] = useState<number>(16);
   const [hexRadix, setHexRadix] = useState<boolean>(false);
   const [samples2d, setSamples2d] = useState<number>(384);
@@ -903,6 +905,111 @@ const MdiHexdumpWindowBody: React.FC<{
     return { start: lo, end: hi, count: Math.max(1, Math.floor((hi - lo) / elemSize)) };
   }, [selStart, selEnd, elemSize]);
 
+  // Global mouseup + drag-to-edge auto-scroll while selecting with LMB
+  useEffect(() => {
+    if (!dragging) return;
+    const onWinUp = () => setDragging(false);
+    const onWinMove = (ev: MouseEvent) => {
+      lastMouseYRef.current = ev.clientY;
+    };
+    window.addEventListener('mouseup', onWinUp);
+    window.addEventListener('mousemove', onWinMove);
+
+    const timer = window.setInterval(() => {
+      const box = hexBodyRef.current?.getBoundingClientRect();
+      if (!box) return;
+      const y = lastMouseYRef.current;
+      let deltaRows = 0;
+      if (y > box.bottom - 22) {
+        deltaRows = y > box.bottom + 24 ? 3 : 1;
+      } else if (y < box.top + 22) {
+        deltaRows = y < box.top - 24 ? -3 : -1;
+      }
+      if (deltaRows !== 0) {
+        const maxOff = Math.max(0, totalSize - rowStride);
+        const nextOff = Math.max(0, Math.min(maxOff, effectiveOffset + deltaRows * rowStride));
+        if (nextOff !== effectiveOffset) {
+          onChangeOffset(win.id, nextOff);
+          setSelEnd((prev) => {
+            const base = prev ?? effectiveOffset;
+            return Math.max(0, Math.min(Math.max(0, totalSize - elemSize), base + deltaRows * rowStride));
+          });
+        }
+      }
+    }, 60);
+
+    return () => {
+      window.removeEventListener('mouseup', onWinUp);
+      window.removeEventListener('mousemove', onWinMove);
+      window.clearInterval(timer);
+    };
+  }, [dragging, effectiveOffset, rowStride, totalSize, elemSize, onChangeOffset, win.id]);
+
+  // WinOLS keyboard + Numpad navigation & Shift+Arrow/PageDown selection with auto-scroll
+  const handleHexKeyDown = (ev: React.KeyboardEvent<HTMLDivElement>) => {
+    if (editingAddr !== null) return;
+    const tag = (ev.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    const code = ev.code;
+    const key = ev.key;
+    const maxAddr = Math.max(0, totalSize - elemSize);
+    const cur = selEnd ?? selStart ?? effectiveOffset;
+    let nextAddr: number | null = null;
+
+    if (key === 'ArrowRight' || code === 'Numpad6') {
+      nextAddr = Math.min(maxAddr, cur + elemSize);
+    } else if (key === 'ArrowLeft' || code === 'Numpad4') {
+      nextAddr = Math.max(0, cur - elemSize);
+    } else if (key === 'ArrowDown' || code === 'Numpad2') {
+      nextAddr = Math.min(maxAddr, cur + rowStride);
+    } else if (key === 'ArrowUp' || code === 'Numpad8') {
+      nextAddr = Math.max(0, cur - rowStride);
+    } else if (key === 'PageDown' || code === 'Numpad3') {
+      nextAddr = Math.min(maxAddr, cur + Math.max(1, rowsVisible - 1) * rowStride);
+    } else if (key === 'PageUp' || code === 'Numpad9') {
+      nextAddr = Math.max(0, cur - Math.max(1, rowsVisible - 1) * rowStride);
+    } else if (key === 'Home' || code === 'Numpad7') {
+      nextAddr = ev.ctrlKey ? 0 : Math.floor(cur / rowStride) * rowStride;
+    } else if (key === 'End' || code === 'Numpad1') {
+      nextAddr = ev.ctrlKey
+        ? maxAddr
+        : Math.min(maxAddr, Math.floor(cur / rowStride) * rowStride + (cols - 1) * elemSize);
+    } else if (key === 'w' || key === 'W' || key === 'ц' || key === 'Ц') {
+      ev.preventDefault();
+      setCols((c) => Math.max(4, c - 1));
+      return;
+    } else if (key === 'm' || key === 'M' || key === 'ь' || key === 'Ь') {
+      ev.preventDefault();
+      setCols((c) => Math.min(32, c + 1));
+      return;
+    } else if ((key === 'k' || key === 'K' || key === 'л' || key === 'Л') && selRange) {
+      ev.preventDefault();
+      void quickCreateMap();
+      return;
+    }
+
+    if (nextAddr === null) return;
+    ev.preventDefault();
+    if (ev.shiftKey) {
+      if (selStart === null) setSelStart(cur);
+      setSelEnd(nextAddr);
+    } else {
+      setSelStart(nextAddr);
+      setSelEnd(nextAddr);
+    }
+
+    const viewEnd = effectiveOffset + rowsVisible * rowStride;
+    if (nextAddr < effectiveOffset) {
+      const targetOff = Math.floor(nextAddr / rowStride) * rowStride;
+      onChangeOffset(win.id, Math.max(0, targetOff));
+    } else if (nextAddr >= viewEnd) {
+      const targetRow = Math.floor(nextAddr / rowStride) - rowsVisible + 1;
+      const targetOff = Math.max(0, Math.min(Math.max(0, totalSize - rowStride), targetRow * rowStride));
+      onChangeOffset(win.id, targetOff);
+    }
+  };
+
   const formatCell = (val: number): string => {
     if (dataType === 'f32') return Number.isFinite(val) ? val.toFixed(2) : '0.00';
     if (hexRadix) {
@@ -1053,11 +1160,21 @@ const MdiHexdumpWindowBody: React.FC<{
 
       {win.subView === 'text' && (
         <div
+          ref={hexBodyRef}
+          tabIndex={0}
           className="winols-hexdump-body"
+          style={{ outline: 'none' }}
+          onKeyDown={handleHexKeyDown}
           onWheel={(e) => {
             const step = (e.deltaY > 0 ? 3 : -3) * rowStride;
             const next = Math.max(0, Math.min(Math.max(0, totalSize - rowStride), effectiveOffset + step));
             onChangeOffset(win.id, next);
+            if (dragging) {
+              setSelEnd((prev) => {
+                const base = prev ?? effectiveOffset;
+                return Math.max(0, Math.min(Math.max(0, totalSize - elemSize), base + step));
+              });
+            }
           }}
         >
           <div className="winols-table-scroll">
@@ -1112,9 +1229,15 @@ const MdiHexdumpWindowBody: React.FC<{
                                 (cv !== null ? ` | Сравн.: ${cv} (Δ ${diff > 0 ? '+' : ''}${diff})` : '') +
                                 (mapHit ? ` | [${mapHit.name}] — двойной клик открыть окно карты` : '')
                               }
-                              onMouseDown={() => {
-                                setSelStart(addr);
-                                setSelEnd(addr);
+                              onMouseDown={(ev) => {
+                                hexBodyRef.current?.focus();
+                                lastMouseYRef.current = ev.clientY;
+                                if (ev.shiftKey && selStart !== null) {
+                                  setSelEnd(addr);
+                                } else {
+                                  setSelStart(addr);
+                                  setSelEnd(addr);
+                                }
                                 setDragging(true);
                                 if (mapHit) onPreviewMap(mapHit);
                               }}

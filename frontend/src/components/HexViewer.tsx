@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, dataTypeByteSize, readValueAt } from '../api';
 import type { ByteOrder, DataType, DiffRange, MapDefinition } from '../types';
 
@@ -48,6 +48,8 @@ export const HexViewer: React.FC<HexViewerProps> = ({
   const [selStartAddr, setSelStartAddr] = useState<number | null>(null);
   const [selEndAddr, setSelEndAddr] = useState<number | null>(null);
   const [isDragging, setIsDragging] = useState<boolean>(false);
+  const gridBodyRef = useRef<HTMLDivElement | null>(null);
+  const lastMouseYRef = useRef<number>(0);
 
   const [editingAddr, setEditingAddr] = useState<number | null>(null);
   const [editText, setEditText] = useState<string>('');
@@ -150,10 +152,99 @@ export const HexViewer: React.FC<HexViewerProps> = ({
     return { start: lo, end: hi, count, rows: estRows, cols: estCols };
   }, [selStartAddr, selEndAddr, elemSize, colsCount]);
 
+  // Global mouseup + drag-to-edge auto-scroll while selecting with mouse
+  useEffect(() => {
+    if (!isDragging) return;
+    const onWinUp = () => setIsDragging(false);
+    const onWinMove = (ev: MouseEvent) => {
+      lastMouseYRef.current = ev.clientY;
+    };
+    window.addEventListener('mouseup', onWinUp);
+    window.addEventListener('mousemove', onWinMove);
+
+    const timer = window.setInterval(() => {
+      const box = gridBodyRef.current?.getBoundingClientRect();
+      if (!box) return;
+      const y = lastMouseYRef.current;
+      let deltaRows = 0;
+      if (y > box.bottom - 22) {
+        deltaRows = y > box.bottom + 24 ? 3 : 1;
+      } else if (y < box.top + 22) {
+        deltaRows = y < box.top - 24 ? -3 : -1;
+      }
+      if (deltaRows !== 0) {
+        const maxOff = Math.max(0, totalSize - rowByteStride);
+        const nextOff = Math.max(0, Math.min(maxOff, currentOffset + deltaRows * rowByteStride));
+        if (nextOff !== currentOffset) {
+          onChangeOffset(nextOff);
+          setSelEndAddr((prev) => {
+            const base = prev ?? effectiveBaseOffset;
+            return Math.max(0, Math.min(Math.max(0, totalSize - elemSize), base + deltaRows * rowByteStride));
+          });
+        }
+      }
+    }, 60);
+
+    return () => {
+      window.removeEventListener('mouseup', onWinUp);
+      window.removeEventListener('mousemove', onWinMove);
+      window.clearInterval(timer);
+    };
+  }, [isDragging, currentOffset, effectiveBaseOffset, rowByteStride, totalSize, elemSize, onChangeOffset]);
+
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       const tag = (ev.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (editingAddr !== null) return;
+
+      const code = ev.code;
+      const key = ev.key;
+      const maxAddr = Math.max(0, totalSize - elemSize);
+      const cur = selEndAddr ?? selStartAddr ?? effectiveBaseOffset;
+      let nextAddr: number | null = null;
+
+      if (key === 'ArrowRight' || code === 'Numpad6') {
+        nextAddr = Math.min(maxAddr, cur + elemSize);
+      } else if (key === 'ArrowLeft' || code === 'Numpad4') {
+        nextAddr = Math.max(0, cur - elemSize);
+      } else if (key === 'ArrowDown' || code === 'Numpad2') {
+        nextAddr = Math.min(maxAddr, cur + rowByteStride);
+      } else if (key === 'ArrowUp' || code === 'Numpad8') {
+        nextAddr = Math.max(0, cur - rowByteStride);
+      } else if (key === 'PageDown' || code === 'Numpad3') {
+        nextAddr = Math.min(maxAddr, cur + (VISIBLE_ROWS - 1) * rowByteStride);
+      } else if (key === 'PageUp' || code === 'Numpad9') {
+        nextAddr = Math.max(0, cur - (VISIBLE_ROWS - 1) * rowByteStride);
+      } else if (key === 'Home' || code === 'Numpad7') {
+        nextAddr = ev.ctrlKey ? 0 : Math.floor(cur / rowByteStride) * rowByteStride;
+      } else if (key === 'End' || code === 'Numpad1') {
+        nextAddr = ev.ctrlKey
+          ? maxAddr
+          : Math.min(maxAddr, Math.floor(cur / rowByteStride) * rowByteStride + (colsCount - 1) * elemSize);
+      }
+
+      if (nextAddr !== null) {
+        ev.preventDefault();
+        if (ev.shiftKey) {
+          if (selStartAddr === null) setSelStartAddr(cur);
+          setSelEndAddr(nextAddr);
+        } else {
+          setSelStartAddr(nextAddr);
+          setSelEndAddr(nextAddr);
+        }
+        const viewEnd = effectiveBaseOffset + VISIBLE_ROWS * rowByteStride;
+        if (nextAddr < effectiveBaseOffset) {
+          onChangeOffset(Math.max(0, Math.floor(nextAddr / rowByteStride) * rowByteStride));
+        } else if (nextAddr >= viewEnd) {
+          const targetRow = Math.floor(nextAddr / rowByteStride) - VISIBLE_ROWS + 1;
+          onChangeOffset(
+            Math.max(0, Math.min(Math.max(0, totalSize - rowByteStride), targetRow * rowByteStride))
+          );
+        }
+        return;
+      }
+
       if (ev.key === 'w' || ev.key === 'W' || ev.key === 'ц' || ev.key === 'Ц') {
         setColsCount((c) => Math.max(4, c - 1));
       } else if (ev.key === 'm' || ev.key === 'M' || ev.key === 'ь' || ev.key === 'Ь') {
@@ -165,7 +256,18 @@ export const HexViewer: React.FC<HexViewerProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectionSummary]);
+  }, [
+    selectionSummary,
+    editingAddr,
+    totalSize,
+    elemSize,
+    selStartAddr,
+    selEndAddr,
+    effectiveBaseOffset,
+    rowByteStride,
+    colsCount,
+    onChangeOffset,
+  ]);
 
   const jumpDiff = (dir: -1 | 1) => {
     if (diffs.length === 0) return;
@@ -303,14 +405,24 @@ export const HexViewer: React.FC<HexViewerProps> = ({
       </div>
 
       <div
+        ref={gridBodyRef}
+        tabIndex={0}
         className="hex-grid-body"
+        style={{ outline: 'none' }}
         onWheel={(e) => {
           const deltaRows = e.deltaY > 0 ? 4 : -4;
+          const step = deltaRows * rowByteStride;
           const next = Math.max(
             0,
-            Math.min(Math.max(0, totalSize - rowByteStride), currentOffset + deltaRows * rowByteStride)
+            Math.min(Math.max(0, totalSize - rowByteStride), currentOffset + step)
           );
           onChangeOffset(next);
+          if (isDragging) {
+            setSelEndAddr((prev) => {
+              const base = prev ?? effectiveBaseOffset;
+              return Math.max(0, Math.min(Math.max(0, totalSize - elemSize), base + step));
+            });
+          }
         }}
       >
         <div className="hex-table-wrap">
@@ -382,9 +494,15 @@ export const HexViewer: React.FC<HexViewerProps> = ({
                               (oriVal !== null ? ` | ORI: ${oriVal} | MOD: ${modVal}` : '') +
                               (mapRef ? ` | ${mapRef.name}` : '')
                             }
-                            onMouseDown={() => {
-                              setSelStartAddr(cellAddr);
-                              setSelEndAddr(cellAddr);
+                            onMouseDown={(ev) => {
+                              gridBodyRef.current?.focus();
+                              lastMouseYRef.current = ev.clientY;
+                              if (ev.shiftKey && selStartAddr !== null) {
+                                setSelEndAddr(cellAddr);
+                              } else {
+                                setSelStartAddr(cellAddr);
+                                setSelEndAddr(cellAddr);
+                              }
                               setIsDragging(true);
                             }}
                             onMouseEnter={() => {
