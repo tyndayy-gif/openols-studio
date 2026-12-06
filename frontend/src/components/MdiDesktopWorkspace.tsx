@@ -1480,15 +1480,24 @@ const MdiHexdumpWindowBody: React.FC<{
                           const cv = readValueAt(slice.compare, rel, dataType, byteOrder);
                           if (mv === null) return <td key={ci} className="wh-cell" />;
                           const diff = cv !== null ? mv - cv : 0;
-                          const mapHit = maps.find((m) => {
-                            const len = m.rows * m.cols * dataTypeByteSize(m.data_type);
-                            return addr >= m.address && addr < m.address + len;
-                          });
+                          const mapHit =
+                            maps.find((m) => {
+                              if (m.source === 'scanner') return false;
+                              const len = m.rows * m.cols * dataTypeByteSize(m.data_type);
+                              return addr >= m.address && addr < m.address + len;
+                            }) ??
+                            maps.find((m) => {
+                              const len = m.rows * m.cols * dataTypeByteSize(m.data_type);
+                              return addr >= m.address && addr < m.address + len;
+                            });
                           const isSel =
                             selRange !== null && addr >= selRange.start && addr < selRange.end;
 
                           let cls = 'wh-cell';
-                          if (mapHit) cls += ' in-map';
+                          if (mapHit) {
+                            cls += mapHit.source === 'scanner' ? ' in-map in-map-potential' : ' in-map in-map-user';
+                            if (addr === mapHit.address) cls += ' in-map-start';
+                          }
                           if (Math.abs(diff) > 1e-6) cls += diff > 0 ? ' diff-up' : ' diff-dn';
                           if (isSel) cls += ' selected';
 

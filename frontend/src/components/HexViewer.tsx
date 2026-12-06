@@ -474,7 +474,10 @@ export const HexViewer: React.FC<HexViewerProps> = ({
                           cellAddr <= selectionSummary.end;
 
                         let cls = 'hex-cell';
-                        if (mapRef) cls += ' in-map';
+                        if (mapRef) {
+                          cls += mapRef.source === 'scanner' ? ' in-map in-map-potential' : ' in-map in-map-user';
+                          if (cellAddr === mapRef.address) cls += ' in-map-start';
+                        }
                         if (Math.abs(diff) > 1e-6) cls += diff > 0 ? ' diff-inc' : ' diff-dec';
                         if (isSelected) cls += ' selected';
 

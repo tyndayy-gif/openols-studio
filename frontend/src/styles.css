@@ -1054,9 +1054,19 @@ code,
   cursor: default;
 }
 
-.hex-cell.in-map {
-  background: rgba(14, 165, 233, 0.14);
-  color: #7dd3fc;
+.hex-cell.in-map-potential {
+  background: rgba(14, 116, 144, 0.34);
+  color: #67e8f9;
+}
+
+.hex-cell.in-map-user {
+  background: rgba(37, 99, 235, 0.42);
+  color: #e0f2fe;
+  font-weight: 600;
+}
+
+.hex-cell.in-map-start {
+  box-shadow: inset 2px 0 0 #f59e0b;
 }
 
 .hex-cell.diff-inc {
@@ -2043,9 +2053,19 @@ code,
   cursor: pointer;
 }
 
-.wh-cell.in-map {
-  color: #4ade80;
-  background: rgba(34, 197, 94, 0.1);
+.wh-cell.in-map-potential {
+  color: #67e8f9;
+  background: rgba(14, 116, 144, 0.35);
+}
+
+.wh-cell.in-map-user {
+  color: #e0f2fe;
+  background: rgba(37, 99, 235, 0.44);
+  font-weight: 600;
+}
+
+.wh-cell.in-map-start {
+  box-shadow: inset 2px 0 0 #f59e0b;
 }
 
 .wh-cell.diff-up {
