@@ -29,6 +29,8 @@ export const Oscilloscope2D: React.FC<Oscilloscope2DProps> = ({
   refreshTrigger,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const panRef = useRef<{ startX: number; startOff: number; moved: boolean } | null>(null);
   const [samplesCount, setSamplesCount] = useState<number>(512);
   const [oriByteShift, setOriByteShift] = useState<number>(0);
   const [resizeTick, setResizeTick] = useState<number>(0);
@@ -209,7 +211,70 @@ export const Oscilloscope2D: React.FC<Oscilloscope2DProps> = ({
     setHoverInfo({ address: addr, modVal, oriVal, mapHit });
   };
 
+  const maxOffset = Math.max(0, totalSize - byteSpan);
+  const clampOffset = (off: number) => {
+    const aligned = Math.round(off / elemSize) * elemSize;
+    return Math.max(0, Math.min(maxOffset, aligned));
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const scales = [128, 256, 512, 1024, 2048, 4096];
+    if (e.ctrlKey) {
+      const idx = scales.indexOf(samplesCount);
+      const nextIdx = Math.max(0, Math.min(scales.length - 1, (idx === -1 ? 2 : idx) + (e.deltaY > 0 ? 1 : -1)));
+      setSamplesCount(scales[nextIdx]);
+      return;
+    }
+    const dir = e.deltaY !== 0 ? (e.deltaY > 0 ? 1 : -1) : e.deltaX > 0 ? 1 : -1;
+    const frac = e.shiftKey ? 0.05 : 0.25;
+    const step = Math.max(elemSize * 4, Math.round((samplesCount * frac) * elemSize));
+    onChangeOffset(clampOffset(currentOffset + dir * step));
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    const stepFine = e.shiftKey ? elemSize * 4 : Math.max(elemSize * 8, Math.round(byteSpan * 0.125));
+    let next: number | null = null;
+    if (e.key === 'ArrowRight' || e.code === 'Numpad6') next = currentOffset + stepFine;
+    else if (e.key === 'ArrowLeft' || e.code === 'Numpad4') next = currentOffset - stepFine;
+    else if (e.key === 'PageDown' || e.code === 'Numpad3' || e.key === 'ArrowDown' || e.code === 'Numpad2') next = currentOffset + byteSpan;
+    else if (e.key === 'PageUp' || e.code === 'Numpad9' || e.key === 'ArrowUp' || e.code === 'Numpad8') next = currentOffset - byteSpan;
+    else if (e.key === 'Home' || e.code === 'Numpad7') next = 0;
+    else if (e.key === 'End' || e.code === 'Numpad1') next = maxOffset;
+    if (next !== null) {
+      e.preventDefault();
+      onChangeOffset(clampOffset(next));
+    }
+  };
+
+  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0) return;
+    panelRef.current?.focus();
+    panRef.current = { startX: e.clientX, startOff: currentOffset, moved: false };
+    const onWinMove = (ev: MouseEvent) => {
+      if (!panRef.current || !canvasRef.current) return;
+      const dx = ev.clientX - panRef.current.startX;
+      if (Math.abs(dx) > 4) panRef.current.moved = true;
+      if (!panRef.current.moved) return;
+      const w = Math.max(100, canvasRef.current.clientWidth);
+      const deltaBytes = Math.round((-dx / w) * byteSpan);
+      onChangeOffset(clampOffset(panRef.current.startOff + deltaBytes));
+    };
+    const onWinUp = () => {
+      window.removeEventListener('mousemove', onWinMove);
+      window.removeEventListener('mouseup', onWinUp);
+      window.setTimeout(() => {
+        panRef.current = null;
+      }, 0);
+    };
+    window.addEventListener('mousemove', onWinMove);
+    window.addEventListener('mouseup', onWinUp);
+  };
+
   const handleCanvasClick = () => {
+    if (panRef.current?.moved) return;
     if (hoverInfo?.mapHit) {
       onSelectMap(hoverInfo.mapHit);
     }
@@ -227,7 +292,13 @@ export const Oscilloscope2D: React.FC<Oscilloscope2DProps> = ({
   };
 
   return (
-    <div className="oscilloscope-panel">
+    <div
+      ref={panelRef}
+      tabIndex={0}
+      className="oscilloscope-panel"
+      style={{ outline: 'none' }}
+      onKeyDown={handleKeyDown}
+    >
       <div className="osc-toolbar">
         <div className="osc-group">
           <span className="badge-ori">● ORI (Сток)</span>
@@ -271,10 +342,12 @@ export const Oscilloscope2D: React.FC<Oscilloscope2DProps> = ({
         </div>
       </div>
 
-      <div className="osc-canvas-box">
+      <div className="osc-canvas-box" onWheel={handleWheel}>
         <canvas
           ref={canvasRef}
           className="osc-canvas"
+          style={{ cursor: 'grab' }}
+          onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseLeave={() => setHoverInfo(null)}
           onClick={handleCanvasClick}
@@ -282,15 +355,50 @@ export const Oscilloscope2D: React.FC<Oscilloscope2DProps> = ({
       </div>
 
       <div className="osc-footer">
-        <input
-          type="range"
-          min={0}
-          max={Math.max(0, totalSize - byteSpan)}
-          step={Math.max(2, elemSize * 16)}
-          value={Math.min(currentOffset, Math.max(0, totalSize - byteSpan))}
-          onChange={(e) => onChangeOffset(Number(e.target.value))}
-          className="osc-slider"
-        />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
+          <button
+            type="button"
+            className="btn-mini"
+            onClick={() => onChangeOffset(clampOffset(currentOffset - byteSpan))}
+            title="Назад на 1 экран (PageUp)"
+          >
+            ◀◀
+          </button>
+          <button
+            type="button"
+            className="btn-mini"
+            onClick={() => onChangeOffset(clampOffset(currentOffset - Math.round(byteSpan * 0.25)))}
+            title="Назад на 1/4 экрана (←)"
+          >
+            ◀
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={maxOffset}
+            step={Math.max(2, elemSize * 16)}
+            value={Math.min(currentOffset, maxOffset)}
+            onChange={(e) => onChangeOffset(Number(e.target.value))}
+            className="osc-slider"
+            style={{ flex: 1 }}
+          />
+          <button
+            type="button"
+            className="btn-mini"
+            onClick={() => onChangeOffset(clampOffset(currentOffset + Math.round(byteSpan * 0.25)))}
+            title="Вперёд на 1/4 экрана (→)"
+          >
+            ▶
+          </button>
+          <button
+            type="button"
+            className="btn-mini"
+            onClick={() => onChangeOffset(clampOffset(currentOffset + byteSpan))}
+            title="Вперёд на 1 экран (PageDown)"
+          >
+            ▶▶
+          </button>
+        </div>
         <div className="osc-readout">
           {hoverInfo ? (
             <>
