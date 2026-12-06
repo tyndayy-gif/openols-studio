@@ -324,3 +324,43 @@ export interface MapCopyValuesRequest {
   cells?: [number, number][] | null;
   write_physical?: boolean;
 }
+
+
+export type ScriptTransferMode = 'absolute' | 'difference' | 'percent';
+
+export interface ScriptApplicability {
+  script_id: string;
+  name: string;
+  description: string;
+  created_at: string;
+  ecu_family: string;
+  sw_number: string;
+  file_size: number;
+  areas_count: number;
+  total_bytes: number;
+  transfer_mode: ScriptTransferMode;
+  allow_mode_override: boolean;
+  applicable: boolean;
+  already_applied: boolean;
+  matched_areas: number;
+  detected_shift: number;
+  reason: string;
+}
+
+export interface ScriptCandidatesResponse {
+  data_areas: {
+    index: number;
+    start: number;
+    end: number;
+    length: number;
+    map_name: string;
+  }[];
+  changed_maps: {
+    id: string;
+    name: string;
+    address: number;
+    size: string;
+    byte_length: number;
+  }[];
+  total_changed_bytes: number;
+}

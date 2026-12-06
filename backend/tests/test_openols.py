@@ -521,3 +521,73 @@ def test_mappack_kp_and_csv_roundtrip() -> None:
         assert len(r_imp_csv.json()) == len(orig_maps)
     finally:
         client.delete(f"/api/projects/{pid}")
+
+
+def test_winols_scripts_create_check_and_execute() -> None:
+    client = TestClient(app)
+    r_demo = client.post("/api/projects/demo?load_a2l_definitions=true")
+    assert r_demo.status_code == 200
+    pid1 = r_demo.json()["id"]
+    r_demo2 = client.post("/api/projects/demo?load_a2l_definitions=true")
+    assert r_demo2.status_code == 200
+    pid2 = r_demo2.json()["id"]
+    script_id = ""
+    try:
+        # 1. Switch pid1 to Stage 1 Preview (which has realistic diffs vs ORI)
+        vers = client.get(f"/api/projects/{pid1}").json()["versions"]
+        s1 = next(v for v in vers if "Stage 1 Preview" in v["name"])
+        assert client.post(f"/api/projects/{pid1}/active-version", json={"version_id": s1["id"]}).status_code == 200
+
+        # 2. Fetch candidates (changed areas & maps)
+        cands = client.get(f"/api/projects/{pid1}/scripts/candidates").json()
+        assert len(cands["data_areas"]) >= 1
+        assert cands["total_changed_bytes"] > 0
+
+        # 3. Create .winolsskript from all changed areas
+        r_cr = client.post(
+            f"/api/projects/{pid1}/scripts",
+            json={
+                "name": "Test_Stage1_AutoScript",
+                "description": "Stage 1 smoke+torque",
+                "selected_area_ranges": [[a["start"], a["end"]] for a in cands["data_areas"]],
+                "transfer_mode": "absolute",
+                "require_size_match": True,
+            },
+        )
+        assert r_cr.status_code == 200, r_cr.text
+        script_id = r_cr.json()["id"]
+
+        # 4. On fresh stock project pid2 (active = ORI), check applicability -> MUST be Yes!
+        assert client.post(f"/api/projects/{pid2}/active-version", json={"version_id": "ori"}).status_code == 200
+        slist = client.get(f"/api/projects/{pid2}/scripts").json()
+        entry = next(x for x in slist if x["script_id"] == script_id)
+        assert entry["applicable"] is True
+        assert entry["already_applied"] is False
+
+        # 5. Execute script on pid2 (must auto-create new version preserving ORI!)
+        r_ex = client.post(
+            f"/api/projects/{pid2}/scripts/{script_id}/execute",
+            json={"new_version_name": "DPF EGR Auto"},
+        )
+        assert r_ex.status_code == 200, r_ex.text
+        ex = r_ex.json()
+        assert ex["version_name"] == "DPF EGR Auto"
+        assert ex["patched_bytes"] == cands["total_changed_bytes"]
+
+        # 6. Verify ORI stayed clean and new version is active with diffs
+        p2 = client.get(f"/api/projects/{pid2}").json()
+        assert p2["active_version_id"] == ex["version_id"]
+        ori_v = next(v for v in p2["versions"] if v["id"] == "ori")
+        new_v = next(v for v in p2["versions"] if v["id"] == ex["version_id"])
+        assert ori_v["modified_bytes_count"] == 0
+        assert new_v["modified_bytes_count"] == s1["modified_bytes_count"]
+
+        # 7. Download .winolsskript file
+        r_dl = client.get(f"/api/scripts/{script_id}/download")
+        assert r_dl.status_code == 200
+        assert b"openols-winolsskript-v1" in r_dl.content
+    finally:
+        if script_id:
+            client.delete(f"/api/scripts/{script_id}")
+        client.delete(f"/api/projects/{pid1}")
+        client.delete(f"/api/projects/{pid2}")

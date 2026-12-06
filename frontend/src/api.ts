@@ -21,6 +21,9 @@ import type {
   ParallelMapCandidate,
   PercentMapCandidate,
   ProjectSummary,
+  ScriptApplicability,
+  ScriptCandidatesResponse,
+  ScriptTransferMode,
   SearchHit,
 } from './types';
 
@@ -454,6 +457,72 @@ export const api = {
     `${API_BASE}/projects-export?fmt=${fmt}`,
 
   getPlugins: () => requestJson<OlsPluginInfo[]>('/plugins'),
+
+  listScripts: (projectId: string) =>
+    requestJson<ScriptApplicability[]>(`/projects/${projectId}/scripts`),
+
+  getScriptCandidates: (projectId: string) =>
+    requestJson<ScriptCandidatesResponse>(`/projects/${projectId}/scripts/candidates`),
+
+  createScript: (
+    projectId: string,
+    payload: {
+      name: string;
+      description?: string;
+      selected_area_ranges?: [number, number][];
+      selected_map_ids?: string[];
+      transfer_mode?: ScriptTransferMode;
+      allow_mode_override?: boolean;
+      transfer_map_structure?: boolean;
+      require_sw_match?: boolean;
+      require_size_match?: boolean;
+      max_offset_shift?: number;
+      value_tolerance_pct?: number;
+    }
+  ) =>
+    requestJson<{ id: string; name: string }>(`/projects/${projectId}/scripts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  importScriptFile: async (projectId: string, file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return requestJson<{ id: string; name: string }>(`/projects/${projectId}/scripts/import`, {
+      method: 'POST',
+      body: fd,
+    });
+  },
+
+  getScriptDownloadUrl: (scriptId: string) => `${API_BASE}/scripts/${scriptId}/download`,
+
+  deleteScript: (scriptId: string) =>
+    requestJson<{ deleted: boolean }>(`/scripts/${scriptId}`, { method: 'DELETE' }),
+
+  executeScript: (
+    projectId: string,
+    scriptId: string,
+    newVersionName = '',
+    modeOverride?: ScriptTransferMode
+  ) =>
+    requestJson<{
+      script_id: string;
+      script_name: string;
+      version_id: string;
+      version_name: string;
+      patched_areas: number;
+      patched_bytes: number;
+      detected_shift: number;
+      transferred_maps: number;
+    }>(`/projects/${projectId}/scripts/${scriptId}/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        new_version_name: newVersionName,
+        mode_override: modeOverride ?? null,
+      }),
+    }),
 
   translateDamosDeRu: (projectId: string) =>
     requestJson<{ translated_maps: number; total_maps: number }>(

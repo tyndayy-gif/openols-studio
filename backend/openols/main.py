@@ -65,6 +65,15 @@ from .models import (
     SearchHit,
 )
 from .project_store import LoadedProject, ProjectStore
+from .scripts_engine import (
+    ScriptApplicability,
+    ScriptStore,
+    WinOlsScript,
+    build_script_from_project,
+    check_script_applicability,
+    collect_script_candidates,
+    execute_script_on_project,
+)
 from .pro_tools import (
     FUNKTIONSRAHMEN_DB,
     OLS_PLUGINS_CATALOG,
@@ -92,6 +101,7 @@ else:
     WORKSPACE_DIR = Path(__file__).resolve().parent.parent / "workspace_data"
 SAMPLES_DIR = WORKSPACE_DIR / "samples"
 store = ProjectStore(WORKSPACE_DIR / "projects")
+script_store = ScriptStore(WORKSPACE_DIR / "scripts")
 
 app = FastAPI(
     title="OpenOLS Studio Core Engine",
@@ -1372,3 +1382,117 @@ def apply_checksum_preset(
     return {"applied": applied, "checksum_results": res}
 
 
+
+
+# ---------------------------------------------------------------------------
+# WinOLS Scripts (.winolsskript) — Create, Check Applicability, Execute, Export/Import
+# ---------------------------------------------------------------------------
+class CreateScriptRequest(BaseModel):
+    name: str
+    description: str = ""
+    selected_area_ranges: list[tuple[int, int]] = Field(default_factory=list)
+    selected_map_ids: list[str] = Field(default_factory=list)
+    transfer_mode: Literal["absolute", "difference", "percent"] = "absolute"
+    allow_mode_override: bool = True
+    transfer_map_structure: bool = False
+    require_sw_match: bool = False
+    require_size_match: bool = True
+    max_offset_shift: int = 0
+    value_tolerance_pct: float = 0.0
+
+
+class ExecuteScriptRequest(BaseModel):
+    new_version_name: str = ""
+    mode_override: Optional[Literal["absolute", "difference", "percent"]] = None
+
+
+@app.get("/api/projects/{project_id}/scripts", response_model=list[ScriptApplicability])
+def list_scripts_for_project(project_id: str) -> list[ScriptApplicability]:
+    proj = _require_project(project_id)
+    ori_b = bytes(proj.ori_buffer)
+    act_b = bytes(proj.active_buffer)
+    return [
+        check_script_applicability(s, ori_b, act_b, proj.ecu_info)
+        for s in script_store.list_all()
+    ]
+
+
+@app.get("/api/projects/{project_id}/scripts/candidates")
+def get_script_candidates(project_id: str) -> dict:
+    proj = _require_project(project_id)
+    return collect_script_candidates(bytes(proj.ori_buffer), bytes(proj.active_buffer), proj.maps)
+
+
+@app.post("/api/projects/{project_id}/scripts", response_model=WinOlsScript)
+def create_project_script(project_id: str, req: CreateScriptRequest) -> WinOlsScript:
+    proj = _require_project(project_id)
+    try:
+        script = build_script_from_project(
+            proj,
+            name=req.name,
+            description=req.description,
+            selected_area_ranges=req.selected_area_ranges or None,
+            selected_map_ids=req.selected_map_ids or None,
+            transfer_mode=req.transfer_mode,
+            allow_mode_override=req.allow_mode_override,
+            transfer_map_structure=req.transfer_map_structure,
+            require_sw_match=req.require_sw_match,
+            require_size_match=req.require_size_match,
+            max_offset_shift=req.max_offset_shift,
+            value_tolerance_pct=req.value_tolerance_pct,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return script_store.save(script)
+
+
+@app.post("/api/projects/{project_id}/scripts/import", response_model=WinOlsScript)
+async def import_script_file(project_id: str, file: UploadFile = File(...)) -> WinOlsScript:
+    _require_project(project_id)
+    raw = await file.read()
+    try:
+        return script_store.import_bytes(raw, filename=file.filename or "imported.winolsskript")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/scripts/{script_id}/download")
+def download_script_file(script_id: str) -> Response:
+    script = script_store.get(script_id)
+    if not script:
+        raise HTTPException(status_code=404, detail="Скрипт не найден.")
+    safe_name = "".join(c if c.isalnum() or c in "-_ ()" else "_" for c in script.name)[:64] or script.id
+    return Response(
+        content=script.model_dump_json(indent=2).encode("utf-8"),
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}.winolsskript"'},
+    )
+
+
+@app.delete("/api/scripts/{script_id}")
+def delete_script_file(script_id: str) -> dict[str, bool]:
+    if not script_store.delete(script_id):
+        raise HTTPException(status_code=404, detail="Скрипт не найден.")
+    return {"deleted": True}
+
+
+@app.post("/api/projects/{project_id}/scripts/{script_id}/execute")
+def execute_project_script(
+    project_id: str,
+    script_id: str,
+    req: ExecuteScriptRequest,
+) -> dict:
+    proj = _require_project(project_id)
+    script = script_store.get(script_id)
+    if not script:
+        raise HTTPException(status_code=404, detail="Скрипт не найден.")
+    try:
+        return execute_script_on_project(
+            store,
+            proj,
+            script,
+            new_version_name=req.new_version_name,
+            mode_override=req.mode_override,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

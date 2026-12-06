@@ -35,6 +35,7 @@ import { MapEditorWorkspace } from './components/MapEditorWorkspace';
 import { MdiDesktopWorkspace } from './components/MdiDesktopWorkspace';
 import { Oscilloscope2D } from './components/Oscilloscope2D';
 import { ProEngineeringModal } from './components/ProEngineeringModal';
+import { ScriptsModal } from './components/ScriptsModal';
 import { SearchModal } from './components/SearchModal';
 import type {
   ByteOrder,
@@ -109,6 +110,8 @@ export const App: React.FC = () => {
   const [exportModalOpen, setExportModalOpen] = useState<boolean>(false);
   const [searchModalOpen, setSearchModalOpen] = useState<boolean>(false);
   const [proModalOpen, setProModalOpen] = useState<boolean>(false);
+  const [scriptsModalOpen, setScriptsModalOpen] = useState<boolean>(false);
+  const [droppedScriptFile, setDroppedScriptFile] = useState<File | null>(null);
   const [editingMapDef, setEditingMapDef] = useState<MapDefinition | null>(null);
 
   const [statusMsg, setStatusMsg] = useState<string>('Подключение к вычислительному ядру OpenOLS...');
@@ -341,6 +344,11 @@ export const App: React.FC = () => {
           ev.preventDefault();
           setEditingMapDef(currentMap);
         }
+      } else if (ev.key === 'F8') {
+        if (activeProject) {
+          ev.preventDefault();
+          setScriptsModalOpen(true);
+        }
       }
     };
     window.addEventListener('keydown', onGlobalKey);
@@ -400,6 +408,12 @@ export const App: React.FC = () => {
     const f = ev.dataTransfer.files?.[0];
     if (!f) return;
     const ext = f.name.toLowerCase().split('.').pop() || '';
+    if (ext === 'winolsskript' && activeProject) {
+      setDroppedScriptFile(f);
+      setScriptsModalOpen(true);
+      setStatusMsg(`Загружен скрипт «${f.name}» в библиотеку WinOLS Scripts.`);
+      return;
+    }
     const mapPackExts = new Set(['kp', 'csv', 'a2l', 'dam', 'damos', 'dcm', 'xdf', 'xml', 'json']);
     if (mapPackExts.has(ext) && activeProject) {
       setDroppedDefsFile(f);
@@ -553,6 +567,15 @@ export const App: React.FC = () => {
             title="Поиск ошибок DTC (P0400), одиночных лимитеров SVBL, HEX-масок и ASCII (Ctrl+F)"
           >
             <Search size={14} /> Поиск / DTC
+          </button>
+
+          <button
+            className="btn"
+            disabled={!activeProject || isBusy}
+            onClick={() => setScriptsModalOpen(true)}
+            title="Скрипты WinOLS (.winolsskript) — автоприменение DPF/EGR/Stage1 (горячая клавиша F8)"
+          >
+            📜 Скрипты (F8)
           </button>
 
           <button
@@ -1113,6 +1136,18 @@ export const App: React.FC = () => {
             await loadProjectFull(activeProject.id, false);
           }}
           onClose={() => setEditingMapDef(null)}
+        />
+      )}
+
+      {scriptsModalOpen && activeProject && (
+        <ScriptsModal
+          project={activeProject}
+          initialImportFile={droppedScriptFile}
+          onExecuted={() => loadProjectFull(activeProject.id, true)}
+          onClose={() => {
+            setScriptsModalOpen(false);
+            setDroppedScriptFile(null);
+          }}
         />
       )}
 
