@@ -61,6 +61,7 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
 
   const [editingCell, setEditingCell] = useState<[number, number] | null>(null);
   const [editVal, setEditVal] = useState<string>('');
+  const [mathBusy, setMathBusy] = useState<boolean>(false);
   const matrixScrollRef = useRef<HTMLDivElement | null>(null);
   const dragPtrRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
@@ -144,6 +145,12 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
     matrixScrollRef.current?.querySelector(`td[data-rc="${nr},${nc}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   };
 
+  // Reset selection ONLY when switching to a different map (never on refreshTrigger after edits!)
+  useEffect(() => {
+    setSelAnchor([0, 0]);
+    setSelFocus([0, 0]);
+  }, [projectId, mapDef.id]);
+
   useEffect(() => {
     let cancelled = false;
     api
@@ -151,8 +158,10 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
       .then((res) => {
         if (!cancelled) {
           setPayload(res);
-          setSelAnchor([0, 0]);
-          setSelFocus([Math.min(res.map_def.rows - 1, 0), Math.min(res.map_def.cols - 1, 0)]);
+          const maxR = Math.max(0, res.map_def.rows - 1);
+          const maxC = Math.max(0, res.map_def.cols - 1);
+          setSelAnchor(([r, c]) => [Math.min(r, maxR), Math.min(c, maxC)]);
+          setSelFocus(([r, c]) => [Math.min(r, maxR), Math.min(c, maxC)]);
         }
       })
       .catch(() => {});
@@ -193,12 +202,13 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
   }, [payload]);
 
   const runMath = async (op: MathOpType, overrideVal?: number) => {
-    if (!payload) return;
+    if (!payload || mathBusy) return;
     if (activeVersionId === 'ori') {
       alert('Версия ORI защищена от записи! Переключитесь на Stage 1 в верхней панели.');
       return;
     }
     const v = overrideVal !== undefined ? overrideVal : parseFloat(mathValue) || 0;
+    setMathBusy(true);
     try {
       const updated = await api.applyMapMath(
         projectId,
@@ -212,6 +222,8 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
       onMutated();
     } catch (err) {
       alert((err as Error).message);
+    } finally {
+      setMathBusy(false);
     }
   };
 
@@ -346,8 +358,9 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
               setSelAnchor([0, 0]);
               setSelFocus([mapDef.rows - 1, mapDef.cols - 1]);
             }}
+            title={`Выделить все ячейки (сейчас выделено: ${selBounds.cells.length})`}
           >
-            Всё ({mapDef.cols}×{mapDef.rows})
+            Всё ({mapDef.cols}×{mapDef.rows}) [{selBounds.cells.length}]
           </button>
           <input
             type="number"
@@ -357,36 +370,52 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
             className="math-input"
             title="Аргумент математической операции"
           />
-          <button className="btn-math" onClick={() => runMath('add')}>
+          <button className="btn-math" disabled={mathBusy} onClick={() => void runMath('add')}>
             +Прибавить
           </button>
-          <button className="btn-math" onClick={() => runMath('add', -(parseFloat(mathValue) || 0))}>
+          <button
+            className="btn-math"
+            disabled={mathBusy}
+            onClick={() => void runMath('add', -(parseFloat(mathValue) || 0))}
+          >
             −Вычесть
           </button>
-          <button className="btn-math accent" onClick={() => runMath('percent')}>
+          <button className="btn-math accent" disabled={mathBusy} onClick={() => void runMath('percent')}>
             +% Процент
           </button>
-          <button className="btn-math" onClick={() => runMath('set')}>
+          <button className="btn-math" disabled={mathBusy} onClick={() => void runMath('set')}>
             = Задать
           </button>
           <button
             className="btn-math"
-            onClick={() => runMath('interpolate_row')}
+            disabled={mathBusy}
+            onClick={() => void runMath('interpolate_row')}
             title="Линейная интерполяция по оси X внутри выделенных строк"
           >
             Интерп. X
           </button>
           <button
             className="btn-math"
-            onClick={() => runMath('interpolate_2d')}
+            disabled={mathBusy}
+            onClick={() => void runMath('interpolate_2d')}
             title="Билинейная 2D-интерполяция по 4 угловым ячейкам выделения"
           >
             Интерп. 2D
           </button>
-          <button className="btn-math" onClick={() => runMath('smooth')} title="Сглаживание пиков 3x3">
+          <button
+            className="btn-math"
+            disabled={mathBusy}
+            onClick={() => void runMath('smooth', 0.65)}
+            title="Сглаживание пиков 3x3 для выделенных ячеек"
+          >
             Сгладить
           </button>
-          <button className="btn-math danger" onClick={() => runMath('restore_ori')} title="Вернуть сток ORI для выделенных ячеек">
+          <button
+            className="btn-math danger"
+            disabled={mathBusy}
+            onClick={() => void runMath('restore_ori')}
+            title="Вернуть сток ORI для выделенных ячеек"
+          >
             ↺ Сток ORI
           </button>
         </div>

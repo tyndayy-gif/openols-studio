@@ -218,7 +218,6 @@ export const Oscilloscope2D: React.FC<Oscilloscope2DProps> = ({
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    e.preventDefault();
     const scales = [128, 256, 512, 1024, 2048, 4096];
     if (e.ctrlKey) {
       const idx = scales.indexOf(samplesCount);
