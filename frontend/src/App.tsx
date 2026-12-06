@@ -113,6 +113,24 @@ export const App: React.FC = () => {
   const [scriptsModalOpen, setScriptsModalOpen] = useState<boolean>(false);
   const [droppedScriptFile, setDroppedScriptFile] = useState<File | null>(null);
   const [editingMapDef, setEditingMapDef] = useState<MapDefinition | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('openols_sidebar_open') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [ecuInfoOpen, setEcuInfoOpen] = useState<boolean>(true);
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('openols_sidebar_open', String(next));
+      } catch {}
+      return next;
+    });
+  }, []);
 
   const [statusMsg, setStatusMsg] = useState<string>('Подключение к вычислительному ядру OpenOLS...');
   const [uiError, setUiError] = useState<string>('');
@@ -349,11 +367,14 @@ export const App: React.FC = () => {
           ev.preventDefault();
           setScriptsModalOpen(true);
         }
+      } else if (((ev.ctrlKey || ev.metaKey) && (ev.key.toLowerCase() === 'b' || ev.key.toLowerCase() === 'и')) || ev.key === 'F9') {
+        ev.preventDefault();
+        toggleSidebar();
       }
     };
     window.addEventListener('keydown', onGlobalKey);
     return () => window.removeEventListener('keydown', onGlobalKey);
-  }, [activeProject, maps, selectedMapId, handleUndo, handleRedo]);
+  }, [activeProject, maps, selectedMapId, handleUndo, handleRedo, toggleSidebar]);
 
   const selectedMap = useMemo(
     () => maps.find((m) => m.id === selectedMapId) ?? null,
@@ -477,30 +498,33 @@ export const App: React.FC = () => {
 
       <header className="top-toolbar">
         <div className="brand-block">
+          <button
+            type="button"
+            className={`btn sidebar-toggle-btn ${sidebarOpen ? 'active' : ''}`}
+            onClick={toggleSidebar}
+            title={sidebarOpen ? 'Скрыть левую панель карт (Ctrl+B / F9)' : 'Показать левую панель карт (Ctrl+B / F9)'}
+          >
+            {sidebarOpen ? '◧' : '☰'}
+          </button>
           <div className="brand-logo">OLS</div>
-          <div>
-            <div className="brand-title">OpenOLS Studio</div>
-            <div className="brand-sub">Universal ECU Calibration • A2L / Damos / XDF • 2D / 3D</div>
-          </div>
+          <div className="brand-title">OpenOLS</div>
         </div>
 
         <div className="toolbar-group">
           {projects.length > 0 && (
-            <>
-              <span style={{ color: 'var(--text-muted)' }}>Проект:</span>
-              <select
-                className="select-ctrl"
-                style={{ minWidth: 240, maxWidth: 340, fontWeight: 600 }}
-                value={activeProject?.id || ''}
-                onChange={(e) => void loadProjectFull(e.target.value, false)}
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({(p.ecu_info.file_size / 1024).toFixed(0)} KB)
-                  </option>
-                ))}
-              </select>
-            </>
+            <select
+              className="select-ctrl"
+              style={{ minWidth: 180, maxWidth: 260, fontWeight: 600 }}
+              value={activeProject?.id || ''}
+              onChange={(e) => void loadProjectFull(e.target.value, false)}
+              title={activeProject?.name || 'Выбор проекта'}
+            >
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({(p.ecu_info.file_size / 1024).toFixed(0)} KB)
+                </option>
+              ))}
+            </select>
           )}
 
           <button
@@ -509,7 +533,7 @@ export const App: React.FC = () => {
             onClick={() => fileUploadRef.current?.click()}
             title="Открыть любую прошивку (.bin, Intel .hex, Motorola .s19)"
           >
-            <FolderPlus size={14} /> Открыть прошивку
+            <FolderPlus size={13} /> Открыть
           </button>
 
           <button
@@ -518,7 +542,7 @@ export const App: React.FC = () => {
             onClick={handleCreateDemo}
             title="Создать готовый демонстрационный проект Bosch EDC15C2 2.0 HDi (ORI + Stage 1 + A2L)"
           >
-            <Sparkles size={14} /> Демо EDC15C2
+            <Sparkles size={13} /> Демо
           </button>
 
           {activeProject && (
@@ -540,7 +564,7 @@ export const App: React.FC = () => {
             onClick={() => void handleUndo()}
             title="Отменить правку в рабочей версии (Ctrl+Z)"
           >
-            <Undo2 size={14} />
+            <Undo2 size={13} />
           </button>
           <button
             className="btn"
@@ -548,7 +572,7 @@ export const App: React.FC = () => {
             onClick={() => void handleRedo()}
             title="Повторить отменённую правку (Ctrl+Y)"
           >
-            <Redo2 size={14} />
+            <Redo2 size={13} />
           </button>
 
           <button
@@ -557,7 +581,7 @@ export const App: React.FC = () => {
             onClick={() => setProModalOpen(true)}
             title="Таблица ошибок DTC OFF в 1 клик, Параллельные карты, Охотник %-карт без Damos, Защита NOREAD и справочник Funktionsrahmen"
           >
-            <Wrench size={14} /> Pro / DTC OFF
+            <Wrench size={13} /> Pro / DTC
           </button>
 
           <button
@@ -566,7 +590,7 @@ export const App: React.FC = () => {
             onClick={() => setSearchModalOpen(true)}
             title="Поиск ошибок DTC (P0400), одиночных лимитеров SVBL, HEX-масок и ASCII (Ctrl+F)"
           >
-            <Search size={14} /> Поиск / DTC
+            <Search size={13} /> Поиск
           </button>
 
           <button
@@ -575,25 +599,25 @@ export const App: React.FC = () => {
             onClick={() => setScriptsModalOpen(true)}
             title="Скрипты WinOLS (.winolsskript) — автоприменение DPF/EGR/Stage1 (горячая клавиша F8)"
           >
-            📜 Скрипты (F8)
+            📜 Скрипты
           </button>
 
           <button
             className="btn"
             disabled={!activeProject || isBusy}
             onClick={() => setDefsModalOpen(true)}
-            title="Импорт и экспорт карт .A2L / Damos .DAM / TunerPro .XDF + сдвиг адресов"
+            title="Импорт и экспорт Map Pack (.KP / .CSV / .A2L / .DAM / .XDF)"
           >
-            <FileSpreadsheet size={14} /> A2L / Damos / XDF
+            <FileSpreadsheet size={13} /> MapPack
           </button>
 
           <button
             className="btn"
             disabled={!activeProject || isBusy}
             onClick={handleRunSmartScanner}
-            title="Эвристический автопоиск карт, датчиков, общих осей и дубликатов"
+            title="Эвристический автопоиск карт, датчиков, общих осей и дубликатов (Ctrl+Alt+Shift+P)"
           >
-            <Radar size={14} /> {isBusy ? 'Обработка...' : 'Автопоиск карт'}
+            <Radar size={13} /> {isBusy ? '...' : 'Скан карт'}
           </button>
 
           <button
@@ -602,7 +626,7 @@ export const App: React.FC = () => {
             onClick={() => selectedMap && setEditingMapDef(selectedMap)}
             title="Свойства и настройка выбранной карты (WinOLS: Alt+Enter)"
           >
-            ⚙ Свойства карты
+            ⚙ Свойства
           </button>
 
           <button
@@ -611,8 +635,8 @@ export const App: React.FC = () => {
             onClick={() => setCsModalOpen(true)}
             title="Проверка и пересчёт контрольных сумм прошивки"
           >
-            {checksumsValid ? <CheckCircle2 size={14} /> : <ShieldAlert size={14} />}
-            {checksumsValid ? `КС ОК (${checksums.length})` : 'Исправить КС!'}
+            {checksumsValid ? <CheckCircle2 size={13} /> : <ShieldAlert size={13} />}
+            {checksumsValid ? `КС (${checksums.length})` : 'КС!'}
           </button>
 
           <button
@@ -621,7 +645,7 @@ export const App: React.FC = () => {
             onClick={() => setExportModalOpen(true)}
             title="Управление версиями и экспорт готового .BIN / .HEX / .S19"
           >
-            <Download size={14} /> Экспорт / Версии
+            <Download size={13} /> Экспорт
           </button>
         </div>
       </header>
@@ -633,46 +657,66 @@ export const App: React.FC = () => {
       )}
 
       <div className="main-body">
-        <aside className="sidebar">
-          {activeProject ? (
-            <>
-              <div className="sidebar-section">
-                <div className="section-label">
-                  <span>
-                    <Cpu size={11} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-                    Автоопределение ЭБУ
-                  </span>
-                  <span>{(activeProject.ecu_info.file_size / 1024).toFixed(0)} KB</span>
-                </div>
-                <div className="ecu-badge-card">
-                  <div className="ecu-kv">
-                    <span>Бренд / ЭБУ:</span>
-                    <span>{activeProject.ecu_info.ecu_family}</span>
-                  </div>
-                  {(activeProject.ecu_info.hw_number || activeProject.ecu_info.sw_number) && (
-                    <div className="ecu-kv">
-                      <span>HW / SW:</span>
-                      <span>
-                        {activeProject.ecu_info.hw_number || '—'} / {activeProject.ecu_info.sw_number || '—'}
-                      </span>
-                    </div>
-                  )}
-                  {activeProject.ecu_info.part_number && (
-                    <div className="ecu-kv">
-                      <span>OEM Номер:</span>
-                      <span>{activeProject.ecu_info.part_number}</span>
-                    </div>
-                  )}
-                  <div className="ecu-kv">
-                    <span>Архитектура:</span>
-                    <span>
-                      {activeProject.ecu_info.detected_mcu_hint
-                        ? `${activeProject.ecu_info.detected_mcu_hint} (${activeProject.ecu_info.suggested_byte_order.toUpperCase()})`
-                        : activeProject.ecu_info.suggested_byte_order.toUpperCase()}
+        {sidebarOpen && (
+          <aside className="sidebar">
+            {activeProject ? (
+              <>
+                <div className="sidebar-section" style={{ padding: '7px 10px' }}>
+                  <div
+                    className="section-label"
+                    style={{ cursor: 'pointer', marginBottom: ecuInfoOpen ? 6 : 0 }}
+                    onClick={() => setEcuInfoOpen((v) => !v)}
+                    title="Свернуть/развернуть карточку ЭБУ"
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      {ecuInfoOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+                      <Cpu size={11} />
+                      ЭБУ ({(activeProject.ecu_info.file_size / 1024).toFixed(0)} KB)
                     </span>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ padding: '0 6px', fontSize: 10.5 }}
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        toggleSidebar();
+                      }}
+                      title="Скрыть левую панель (Ctrl+B / F9)"
+                    >
+                      ◀ Скрыть
+                    </button>
                   </div>
+                  {ecuInfoOpen && (
+                    <div className="ecu-badge-card">
+                      <div className="ecu-kv">
+                        <span>Бренд / ЭБУ:</span>
+                        <span>{activeProject.ecu_info.ecu_family}</span>
+                      </div>
+                      {(activeProject.ecu_info.hw_number || activeProject.ecu_info.sw_number) && (
+                        <div className="ecu-kv">
+                          <span>HW / SW:</span>
+                          <span>
+                            {activeProject.ecu_info.hw_number || '—'} / {activeProject.ecu_info.sw_number || '—'}
+                          </span>
+                        </div>
+                      )}
+                      {activeProject.ecu_info.part_number && (
+                        <div className="ecu-kv">
+                          <span>OEM Номер:</span>
+                          <span>{activeProject.ecu_info.part_number}</span>
+                        </div>
+                      )}
+                      <div className="ecu-kv">
+                        <span>Архитектура:</span>
+                        <span>
+                          {activeProject.ecu_info.detected_mcu_hint
+                            ? `${activeProject.ecu_info.detected_mcu_hint} (${activeProject.ecu_info.suggested_byte_order.toUpperCase()})`
+                            : activeProject.ecu_info.suggested_byte_order.toUpperCase()}
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </div>
 
               <div className="sidebar-section">
                 <div className="section-label">
@@ -889,44 +933,61 @@ export const App: React.FC = () => {
             </>
           ) : (
             <div className="empty-sidebar-hint">
-              Откройте файл прошивки ЭБУ или нажмите <strong>«Демо EDC15C2»</strong> для запуска
+              Откройте файл прошивки ЭБУ или нажмите <strong>«Демо»</strong> для запуска
               готового стенда с калибровками и Stage 1.
             </div>
           )}
-        </aside>
+          </aside>
+        )}
 
         <main className="workspace-area">
           <div className="mode-tabs-bar">
             <div className="mode-tabs">
+              {!sidebarOpen && (
+                <button
+                  type="button"
+                  className="mode-tab"
+                  onClick={toggleSidebar}
+                  title="Показать левую панель версий и карт (Ctrl+B / F9)"
+                  style={{ color: '#38bdf8', fontWeight: 600 }}
+                >
+                  ▶ Панель
+                </button>
+              )}
               <button
                 className={`mode-tab ${activeTab === 'mdi_desktop' ? 'active' : ''}`}
                 onClick={() => setActiveTab('mdi_desktop')}
+                title="Оконный стол WinOLS (MDI Окна)"
               >
-                <LayoutGrid size={14} /> Оконный стол WinOLS (MDI Окна)
+                <LayoutGrid size={13} /> MDI Окна
               </button>
               <button
                 className={`mode-tab ${activeTab === 'map_editor' ? 'active' : ''}`}
                 onClick={() => setActiveTab('map_editor')}
+                title="Развёрнутая карта + 3D поверхность"
               >
-                <Box size={14} /> Развёрнутая карта
+                <Box size={13} /> Карта
               </button>
               <button
                 className={`mode-tab ${activeTab === 'dual_compare' ? 'active' : ''}`}
                 onClick={() => setActiveTab('dual_compare')}
+                title="Сравнение двух прошивок A ‖ B"
               >
-                <Columns2 size={14} /> Сравнение 2 прошивок (A ‖ B)
+                <Columns2 size={13} /> Сравнение A‖B
               </button>
               <button
                 className={`mode-tab ${activeTab === 'scope_2d' ? 'active' : ''}`}
                 onClick={() => setActiveTab('scope_2d')}
+                title="2D Осциллограмма"
               >
-                <Activity size={14} /> 2D Осциллограмма
+                <Activity size={13} /> 2D График
               </button>
               <button
                 className={`mode-tab ${activeTab === 'hex' ? 'active' : ''}`}
                 onClick={() => setActiveTab('hex')}
+                title="Hex / Дамп"
               >
-                <Binary size={14} /> Hex / Дамп
+                <Binary size={13} /> Hex-дамп
               </button>
             </div>
 
