@@ -87,6 +87,96 @@ const MdiMapWindowBody: React.FC<{
   const [editingCell, setEditingCell] = useState<[number, number] | null>(null);
   const [editVal, setEditVal] = useState<string>('');
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
+  const mapScrollRef = useRef<HTMLDivElement | null>(null);
+  const dragPtrRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  // Global mouseup + smooth edge auto-scroll when dragging selection in large maps
+  useEffect(() => {
+    if (!dragging) return;
+    const onWinUp = () => setDragging(false);
+    const onWinMove = (ev: MouseEvent) => {
+      dragPtrRef.current = { x: ev.clientX, y: ev.clientY };
+    };
+    window.addEventListener('mouseup', onWinUp);
+    window.addEventListener('mousemove', onWinMove);
+
+    const timer = window.setInterval(() => {
+      const boxEl = mapScrollRef.current;
+      if (!boxEl) return;
+      const rect = boxEl.getBoundingClientRect();
+      const { x, y } = dragPtrRef.current;
+      let dy = 0;
+      let dx = 0;
+      if (y > rect.bottom - 24) dy = y > rect.bottom + 20 ? 36 : 16;
+      else if (y < rect.top + 24) dy = y < rect.top - 20 ? -36 : -16;
+      if (x > rect.right - 24) dx = x > rect.right + 20 ? 36 : 16;
+      else if (x < rect.left + 24) dx = x < rect.left - 20 ? -36 : -16;
+      if (dy !== 0 || dx !== 0) {
+        boxEl.scrollTop += dy;
+        boxEl.scrollLeft += dx;
+        const clampX = Math.max(rect.left + 40, Math.min(rect.right - 10, x));
+        const clampY = Math.max(rect.top + 28, Math.min(rect.bottom - 10, y));
+        const el = document.elementFromPoint(clampX, clampY)?.closest('td[data-rc]') as HTMLElement | null;
+        if (el?.dataset.rc) {
+          const [rStr, cStr] = el.dataset.rc.split(',');
+          const nr = parseInt(rStr, 10);
+          const nc = parseInt(cStr, 10);
+          if (!Number.isNaN(nr) && !Number.isNaN(nc)) setSelFocus([nr, nc]);
+        }
+      }
+    }, 45);
+
+    return () => {
+      window.removeEventListener('mouseup', onWinUp);
+      window.removeEventListener('mousemove', onWinMove);
+      window.clearInterval(timer);
+    };
+  }, [dragging]);
+
+  const handleMapTableKeyDown = (ev: React.KeyboardEvent<HTMLDivElement>) => {
+    if (editingCell !== null || !payload) return;
+    const tag = (ev.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    const maxR = Math.max(0, payload.phys_matrix.length - 1);
+    const maxC = Math.max(0, (payload.phys_matrix[0]?.length ?? 1) - 1);
+    const key = ev.key;
+    const code = ev.code;
+
+    if ((ev.ctrlKey || ev.metaKey) && (key.toLowerCase() === 'a' || key.toLowerCase() === 'ф')) {
+      ev.preventDefault();
+      setSelAnchor([0, 0]);
+      setSelFocus([maxR, maxC]);
+      return;
+    }
+
+    let [nr, nc] = selFocus;
+    let moved = true;
+    if (key === 'ArrowDown' || code === 'Numpad2') nr = Math.min(maxR, nr + 1);
+    else if (key === 'ArrowUp' || code === 'Numpad8') nr = Math.max(0, nr - 1);
+    else if (key === 'ArrowRight' || code === 'Numpad6') nc = Math.min(maxC, nc + 1);
+    else if (key === 'ArrowLeft' || code === 'Numpad4') nc = Math.max(0, nc - 1);
+    else if (key === 'PageDown' || code === 'Numpad3') nr = Math.min(maxR, nr + 15);
+    else if (key === 'PageUp' || code === 'Numpad9') nr = Math.max(0, nr - 15);
+    else if (key === 'Home' || code === 'Numpad7') {
+      if (ev.ctrlKey) { nr = 0; nc = 0; } else { nc = 0; }
+    } else if (key === 'End' || code === 'Numpad1') {
+      if (ev.ctrlKey) { nr = maxR; nc = maxC; } else { nc = maxC; }
+    } else {
+      moved = false;
+    }
+
+    if (!moved) return;
+    ev.preventDefault();
+    if (ev.shiftKey) {
+      setSelFocus([nr, nc]);
+    } else {
+      setSelAnchor([nr, nc]);
+      setSelFocus([nr, nc]);
+    }
+    const cellEl = mapScrollRef.current?.querySelector(`td[data-rc="${nr},${nc}"]`);
+    cellEl?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
 
   useEffect(() => {
     if (!ctxMenu) return;
@@ -310,6 +400,32 @@ const MdiMapWindowBody: React.FC<{
               <button
                 type="button"
                 onClick={() => {
+                  const maxR = Math.max(0, payload.phys_matrix.length - 1);
+                  const maxC = Math.max(0, (payload.phys_matrix[0]?.length ?? 1) - 1);
+                  setSelAnchor([0, 0]);
+                  setSelFocus([maxR, maxC]);
+                  setCtxMenu(null);
+                }}
+              >
+                <span>Выделить всю карту</span>
+                <kbd>Ctrl+A</kbd>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const maxR = Math.max(0, payload.phys_matrix.length - 1);
+                  const maxC = Math.max(0, (payload.phys_matrix[0]?.length ?? 1) - 1);
+                  setSelFocus([maxR, maxC]);
+                  setCtxMenu(null);
+                }}
+              >
+                <span>Выделить до конца карты</span>
+                <kbd>Ctrl+Shift+End</kbd>
+              </button>
+              <div className="winols-ctx-sep" />
+              <button
+                type="button"
+                onClick={() => {
                   navigator.clipboard?.writeText(`0x${mapDef.address.toString(16).toUpperCase()}`).catch(() => {});
                   setCtxMenu(null);
                 }}
@@ -428,11 +544,29 @@ const MdiMapWindowBody: React.FC<{
               </div>
             </div>
           ) : (
-            <div className="winols-table-scroll">
+            <div
+              ref={mapScrollRef}
+              tabIndex={0}
+              className="winols-table-scroll"
+              style={{ outline: 'none' }}
+              onKeyDown={handleMapTableKeyDown}
+            >
               <table className="winols-grid-table">
                 <thead>
                   <tr>
-                    <th className="w-axis-corner">
+                    <th
+                      className="w-axis-corner"
+                      style={{ cursor: 'pointer' }}
+                      title="Клик — выделить всю карту (Ctrl+A)"
+                      onClick={() => {
+                        mapScrollRef.current?.focus();
+                        setSelAnchor([0, 0]);
+                        setSelFocus([
+                          Math.max(0, payload.phys_matrix.length - 1),
+                          Math.max(0, (payload.phys_matrix[0]?.length ?? 1) - 1),
+                        ]);
+                      }}
+                    >
                       {mapDef.dimensions === 3
                         ? `${mapDef.y_axis.unit || 'Y'} \\ ${mapDef.x_axis.unit || 'X'}`
                         : mapDef.x_axis.unit || '-'}
@@ -441,9 +575,16 @@ const MdiMapWindowBody: React.FC<{
                       <th
                         key={ci}
                         className="w-axis-x"
-                        onClick={() => {
-                          setSelAnchor([0, ci]);
-                          setSelFocus([mapDef.rows - 1, ci]);
+                        title="Клик — выделить столбец (Shift+Клик — расширить)"
+                        onClick={(ev) => {
+                          mapScrollRef.current?.focus();
+                          const maxR = Math.max(0, payload.phys_matrix.length - 1);
+                          if (ev.shiftKey) {
+                            setSelFocus([maxR, ci]);
+                          } else {
+                            setSelAnchor([0, ci]);
+                            setSelFocus([maxR, ci]);
+                          }
                         }}
                       >
                         {xv.toFixed(mapDef.x_axis.formula.precision)}
@@ -461,9 +602,16 @@ const MdiMapWindowBody: React.FC<{
                     <tr key={ri}>
                       <th
                         className="w-axis-y"
-                        onClick={() => {
-                          setSelAnchor([ri, 0]);
-                          setSelFocus([ri, mapDef.cols - 1]);
+                        title="Клик — выделить строку (Shift+Клик — расширить)"
+                        onClick={(ev) => {
+                          mapScrollRef.current?.focus();
+                          const maxC = Math.max(0, (payload.phys_matrix[0]?.length ?? 1) - 1);
+                          if (ev.shiftKey) {
+                            setSelFocus([ri, maxC]);
+                          } else {
+                            setSelAnchor([ri, 0]);
+                            setSelFocus([ri, maxC]);
+                          }
                         }}
                       >
                         {mapDef.dimensions === 3
@@ -512,6 +660,7 @@ const MdiMapWindowBody: React.FC<{
                         return (
                           <td
                             key={ci}
+                            data-rc={`${ri},${ci}`}
                             className={`w-val-cell ${isMod ? (dv > 0 ? 'mod-up' : 'mod-dn') : ''} ${
                               inSel ? 'selected' : ''
                             }`}
@@ -519,9 +668,15 @@ const MdiMapWindowBody: React.FC<{
                             title={`ORI: ${payload.ori_phys_matrix[ri][ci].toFixed(prec)} | MOD: ${pv.toFixed(
                               prec
                             )} | Δ: ${dv.toFixed(prec)}`}
-                            onMouseDown={() => {
-                              setSelAnchor([ri, ci]);
-                              setSelFocus([ri, ci]);
+                            onMouseDown={(ev) => {
+                              mapScrollRef.current?.focus();
+                              dragPtrRef.current = { x: ev.clientX, y: ev.clientY };
+                              if (ev.shiftKey) {
+                                setSelFocus([ri, ci]);
+                              } else {
+                                setSelAnchor([ri, ci]);
+                                setSelFocus([ri, ci]);
+                              }
                               setDragging(true);
                             }}
                             onMouseEnter={() => {

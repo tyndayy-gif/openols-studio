@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import type { MapDataPayload, MapDefinition, MathOpType } from '../types';
 import { Surface3D } from './Surface3D';
@@ -61,6 +61,88 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
 
   const [editingCell, setEditingCell] = useState<[number, number] | null>(null);
   const [editVal, setEditVal] = useState<string>('');
+  const matrixScrollRef = useRef<HTMLDivElement | null>(null);
+  const dragPtrRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  useEffect(() => {
+    if (!dragging) return;
+    const onWinUp = () => setDragging(false);
+    const onWinMove = (ev: MouseEvent) => {
+      dragPtrRef.current = { x: ev.clientX, y: ev.clientY };
+    };
+    window.addEventListener('mouseup', onWinUp);
+    window.addEventListener('mousemove', onWinMove);
+    const timer = window.setInterval(() => {
+      const boxEl = matrixScrollRef.current;
+      if (!boxEl) return;
+      const rect = boxEl.getBoundingClientRect();
+      const { x, y } = dragPtrRef.current;
+      let dy = 0;
+      let dx = 0;
+      if (y > rect.bottom - 24) dy = y > rect.bottom + 20 ? 36 : 16;
+      else if (y < rect.top + 24) dy = y < rect.top - 20 ? -36 : -16;
+      if (x > rect.right - 24) dx = x > rect.right + 20 ? 36 : 16;
+      else if (x < rect.left + 24) dx = x < rect.left - 20 ? -36 : -16;
+      if (dy !== 0 || dx !== 0) {
+        boxEl.scrollTop += dy;
+        boxEl.scrollLeft += dx;
+        const clampX = Math.max(rect.left + 40, Math.min(rect.right - 10, x));
+        const clampY = Math.max(rect.top + 28, Math.min(rect.bottom - 10, y));
+        const el = document.elementFromPoint(clampX, clampY)?.closest('td[data-rc]') as HTMLElement | null;
+        if (el?.dataset.rc) {
+          const [rStr, cStr] = el.dataset.rc.split(',');
+          const nr = parseInt(rStr, 10);
+          const nc = parseInt(cStr, 10);
+          if (!Number.isNaN(nr) && !Number.isNaN(nc)) setSelFocus([nr, nc]);
+        }
+      }
+    }, 45);
+    return () => {
+      window.removeEventListener('mouseup', onWinUp);
+      window.removeEventListener('mousemove', onWinMove);
+      window.clearInterval(timer);
+    };
+  }, [dragging]);
+
+  const handleMatrixKeyDown = (ev: React.KeyboardEvent<HTMLDivElement>) => {
+    if (editingCell !== null || !payload) return;
+    const tag = (ev.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    const maxR = Math.max(0, payload.phys_matrix.length - 1);
+    const maxC = Math.max(0, (payload.phys_matrix[0]?.length ?? 1) - 1);
+    const key = ev.key;
+    const code = ev.code;
+    if ((ev.ctrlKey || ev.metaKey) && (key.toLowerCase() === 'a' || key.toLowerCase() === 'ф')) {
+      ev.preventDefault();
+      setSelAnchor([0, 0]);
+      setSelFocus([maxR, maxC]);
+      return;
+    }
+    let [nr, nc] = selFocus;
+    let moved = true;
+    if (key === 'ArrowDown' || code === 'Numpad2') nr = Math.min(maxR, nr + 1);
+    else if (key === 'ArrowUp' || code === 'Numpad8') nr = Math.max(0, nr - 1);
+    else if (key === 'ArrowRight' || code === 'Numpad6') nc = Math.min(maxC, nc + 1);
+    else if (key === 'ArrowLeft' || code === 'Numpad4') nc = Math.max(0, nc - 1);
+    else if (key === 'PageDown' || code === 'Numpad3') nr = Math.min(maxR, nr + 15);
+    else if (key === 'PageUp' || code === 'Numpad9') nr = Math.max(0, nr - 15);
+    else if (key === 'Home' || code === 'Numpad7') {
+      if (ev.ctrlKey) { nr = 0; nc = 0; } else { nc = 0; }
+    } else if (key === 'End' || code === 'Numpad1') {
+      if (ev.ctrlKey) { nr = maxR; nc = maxC; } else { nc = maxC; }
+    } else {
+      moved = false;
+    }
+    if (!moved) return;
+    ev.preventDefault();
+    if (ev.shiftKey) {
+      setSelFocus([nr, nc]);
+    } else {
+      setSelAnchor([nr, nc]);
+      setSelFocus([nr, nc]);
+    }
+    matrixScrollRef.current?.querySelector(`td[data-rc="${nr},${nc}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -320,21 +402,45 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
               </span>
             )}
           </div>
-          <div className="matrix-scroll-wrap">
+          <div
+            ref={matrixScrollRef}
+            tabIndex={0}
+            className="matrix-scroll-wrap"
+            style={{ outline: 'none' }}
+            onKeyDown={handleMatrixKeyDown}
+          >
             <table className="calib-matrix-table">
               <thead>
                 <tr>
-                  <th className="corner-th">
+                  <th
+                    className="corner-th"
+                    style={{ cursor: 'pointer' }}
+                    title="Клик — выделить всю карту (Ctrl+A)"
+                    onClick={() => {
+                      matrixScrollRef.current?.focus();
+                      setSelAnchor([0, 0]);
+                      setSelFocus([
+                        Math.max(0, payload.phys_matrix.length - 1),
+                        Math.max(0, (payload.phys_matrix[0]?.length ?? 1) - 1),
+                      ]);
+                    }}
+                  >
                     {mapDef.dimensions === 3 ? `${mapDef.y_axis.unit || 'Y'} \\ ${mapDef.x_axis.unit || 'X'}` : 'Кривая'}
                   </th>
                   {payload.x_values.map((xv, ci) => (
                     <th
                       key={ci}
-                      onClick={() => {
-                        setSelAnchor([0, ci]);
-                        setSelFocus([mapDef.rows - 1, ci]);
+                      onClick={(ev) => {
+                        matrixScrollRef.current?.focus();
+                        const maxR = Math.max(0, payload.phys_matrix.length - 1);
+                        if (ev.shiftKey) {
+                          setSelFocus([maxR, ci]);
+                        } else {
+                          setSelAnchor([0, ci]);
+                          setSelFocus([maxR, ci]);
+                        }
                       }}
-                      title="Клик — выделить весь столбец"
+                      title="Клик — выделить весь столбец (Shift+Клик — расширить)"
                     >
                       {xv.toFixed(mapDef.x_axis.formula.precision)}
                     </th>
@@ -346,11 +452,17 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
                   <tr key={ri}>
                     <th
                       className="row-axis-th"
-                      onClick={() => {
-                        setSelAnchor([ri, 0]);
-                        setSelFocus([ri, mapDef.cols - 1]);
+                      onClick={(ev) => {
+                        matrixScrollRef.current?.focus();
+                        const maxC = Math.max(0, (payload.phys_matrix[0]?.length ?? 1) - 1);
+                        if (ev.shiftKey) {
+                          setSelFocus([ri, maxC]);
+                        } else {
+                          setSelAnchor([ri, 0]);
+                          setSelFocus([ri, maxC]);
+                        }
                       }}
-                      title="Клик — выделить всю строку"
+                      title="Клик — выделить всю строку (Shift+Клик — расширить)"
                     >
                       {mapDef.dimensions === 3
                         ? (payload.y_values[ri] ?? ri).toFixed(mapDef.y_axis.formula.precision)
@@ -382,12 +494,19 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
                       return (
                         <td
                           key={ci}
+                          data-rc={`${ri},${ci}`}
                           className={`calib-cell ${inSel ? 'sel' : ''} ${isMod ? 'modified' : ''}`}
                           style={{ backgroundColor: bgColor, backgroundImage: modOverlay }}
                           title={`ORI: ${payload.ori_phys_matrix[ri][ci].toFixed(prec)} | MOD: ${physVal.toFixed(prec)} | Δ: ${deltaVal.toFixed(prec)} (${pctVal.toFixed(1)}%)`}
-                          onMouseDown={() => {
-                            setSelAnchor([ri, ci]);
-                            setSelFocus([ri, ci]);
+                          onMouseDown={(ev) => {
+                            matrixScrollRef.current?.focus();
+                            dragPtrRef.current = { x: ev.clientX, y: ev.clientY };
+                            if (ev.shiftKey) {
+                              setSelFocus([ri, ci]);
+                            } else {
+                              setSelAnchor([ri, ci]);
+                              setSelFocus([ri, ci]);
+                            }
                             setDragging(true);
                           }}
                           onMouseEnter={() => {
