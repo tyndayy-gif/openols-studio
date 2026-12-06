@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, dataTypeByteSize, readValueAt } from '../api';
 import type { ByteOrder, DataType, DiffRange, MapDefinition } from '../types';
 
@@ -279,6 +279,35 @@ export const Oscilloscope2D: React.FC<Oscilloscope2DProps> = ({
     }
   };
 
+  const sortedMaps = useMemo(
+    () => [...maps].sort((a, b) => a.address - b.address),
+    [maps]
+  );
+  const [mapCursorIdx, setMapCursorIdx] = useState<number>(-1);
+
+  const jumpMap = (dir: -1 | 1) => {
+    if (sortedMaps.length === 0) return;
+    let nextIdx: number;
+    if (mapCursorIdx >= 0 && mapCursorIdx < sortedMaps.length) {
+      nextIdx = (mapCursorIdx + dir + sortedMaps.length) % sortedMaps.length;
+    } else if (dir === 1) {
+      const found = sortedMaps.findIndex((m) => m.address > currentOffset + 64);
+      nextIdx = found >= 0 ? found : 0;
+    } else {
+      let found = -1;
+      for (let i = sortedMaps.length - 1; i >= 0; i--) {
+        if (sortedMaps[i].address < currentOffset + 64) {
+          found = i;
+          break;
+        }
+      }
+      nextIdx = found >= 0 ? found : sortedMaps.length - 1;
+    }
+    const target = sortedMaps[nextIdx];
+    setMapCursorIdx(nextIdx);
+    onChangeOffset(clampOffset(Math.max(0, target.address - 64)));
+  };
+
   const jumpDiff = (dir: -1 | 1) => {
     if (diffs.length === 0) return;
     if (dir === 1) {
@@ -322,10 +351,37 @@ export const Oscilloscope2D: React.FC<Oscilloscope2DProps> = ({
               {cnt}w
             </button>
           ))}
-          <button className="btn-mini" onClick={() => jumpDiff(-1)} title="Предыдущее отличие от ORI">
+          <button
+            className="btn-mini active"
+            disabled={sortedMaps.length === 0}
+            onClick={() => jumpMap(-1)}
+            title="Перейти к предыдущей карте по порядку адресов"
+          >
+            ◀ Пред. карта
+          </button>
+          <button
+            className="btn-mini active"
+            disabled={sortedMaps.length === 0}
+            onClick={() => jumpMap(1)}
+            title="Перейти к следующей карте по порядку адресов"
+          >
+            След. карта ▶ ({mapCursorIdx >= 0 ? `${mapCursorIdx + 1}/` : ''}
+            {sortedMaps.length})
+          </button>
+          <button
+            className="btn-mini"
+            disabled={diffs.length === 0}
+            onClick={() => jumpDiff(-1)}
+            title="Предыдущее отличие MOD от ORI (активно, когда есть правки)"
+          >
             ◀ Пред. Δ
           </button>
-          <button className="btn-mini" onClick={() => jumpDiff(1)} title="Следующее отличие от ORI">
+          <button
+            className="btn-mini"
+            disabled={diffs.length === 0}
+            onClick={() => jumpDiff(1)}
+            title="Следующее отличие MOD от ORI (активно, когда есть правки)"
+          >
             След. Δ ▶ ({diffs.length})
           </button>
           <label style={{ marginLeft: 6 }}>Сдвиг ORI:</label>

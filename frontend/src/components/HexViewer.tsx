@@ -269,6 +269,38 @@ export const HexViewer: React.FC<HexViewerProps> = ({
     onChangeOffset,
   ]);
 
+  const sortedMaps = useMemo(
+    () => [...maps].sort((a, b) => a.address - b.address),
+    [maps]
+  );
+  const [mapCursorIdx, setMapCursorIdx] = useState<number>(-1);
+
+  const jumpMap = (dir: -1 | 1) => {
+    if (sortedMaps.length === 0) return;
+    let nextIdx: number;
+    if (mapCursorIdx >= 0 && mapCursorIdx < sortedMaps.length) {
+      nextIdx = (mapCursorIdx + dir + sortedMaps.length) % sortedMaps.length;
+    } else if (dir === 1) {
+      const found = sortedMaps.findIndex((m) => m.address > currentOffset + elemSize);
+      nextIdx = found >= 0 ? found : 0;
+    } else {
+      let found = -1;
+      for (let i = sortedMaps.length - 1; i >= 0; i--) {
+        if (sortedMaps[i].address < currentOffset) {
+          found = i;
+          break;
+        }
+      }
+      nextIdx = found >= 0 ? found : sortedMaps.length - 1;
+    }
+    const target = sortedMaps[nextIdx];
+    setMapCursorIdx(nextIdx);
+    onChangeOffset(Math.max(0, target.address));
+    setSelStartAddr(target.address);
+    const mapBytes = Math.max(elemSize, target.rows * target.cols * dataTypeByteSize(target.data_type));
+    setSelEndAddr(target.address + mapBytes - elemSize);
+  };
+
   const jumpDiff = (dir: -1 | 1) => {
     if (diffs.length === 0) return;
     if (dir === 1) {
@@ -374,6 +406,23 @@ export const HexViewer: React.FC<HexViewerProps> = ({
         </form>
 
         <div className="hex-tool-group">
+          <button
+            className="btn-mini active"
+            disabled={sortedMaps.length === 0}
+            onClick={() => jumpMap(-1)}
+            title="Перейти к предыдущей карте по порядку"
+          >
+            ◀ Пред. карта
+          </button>
+          <button
+            className="btn-mini active"
+            disabled={sortedMaps.length === 0}
+            onClick={() => jumpMap(1)}
+            title="Перейти к следующей карте по порядку"
+          >
+            След. карта ▶ ({mapCursorIdx >= 0 ? `${mapCursorIdx + 1}/` : ''}
+            {sortedMaps.length})
+          </button>
           <button
             className="btn-mini"
             disabled={diffs.length === 0}
