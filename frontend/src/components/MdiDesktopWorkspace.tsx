@@ -78,7 +78,7 @@ const MdiMapWindowBody: React.FC<{
   refreshTrigger,
 }) => {
   const [payload, setPayload] = useState<MapDataPayload | null>(null);
-  const [dispMode, setDispMode] = useState<'phys' | 'raw' | 'delta' | 'percent'>('phys');
+  const [dispMode, setDispMode] = useState<'phys' | 'raw' | 'delta' | 'percent' | 'org' | 'org_mod'>('phys');
   const [mathVal, setMathVal] = useState<string>('5');
   const [syncDups, setSyncDups] = useState<boolean>(true);
   const [selAnchor, setSelAnchor] = useState<[number, number]>([0, 0]);
@@ -354,13 +354,36 @@ const MdiMapWindowBody: React.FC<{
       {/* Compact WinOLS Map Math & Mode Strip */}
       <div className="mdi-mini-bar">
         <div className="mdi-bar-left">
-          {(['phys', 'raw', 'delta', 'percent'] as const).map((m) => (
+          {(['phys', 'raw', 'delta', 'percent', 'org', 'org_mod'] as const).map((m) => (
             <button
               key={m}
               className={`mdi-tiny-btn ${dispMode === m ? 'active' : ''}`}
               onClick={() => setDispMode(m)}
+              title={
+                m === 'phys'
+                  ? 'Физические значения с фактором и смещением'
+                  : m === 'raw'
+                  ? '×1 — сырые значения без множителя (Raw)'
+                  : m === 'delta'
+                  ? 'Δ — разница (MOD − ORI)'
+                  : m === 'percent'
+                  ? '% — изменение в процентах от ORI'
+                  : m === 'org'
+                  ? 'Org — просмотр оригинальных значений ORI без изменения прошивки'
+                  : 'Org/Mod — показать сток и модифицированное значение вместе'
+              }
             >
-              {m === 'phys' ? mapDef.unit || 'Физ' : m === 'raw' ? 'Raw' : m === 'delta' ? 'Δ' : '%'}
+              {m === 'phys'
+                ? mapDef.unit || 'Физ'
+                : m === 'raw'
+                ? '×1'
+                : m === 'delta'
+                ? 'Δ'
+                : m === 'percent'
+                ? '%'
+                : m === 'org'
+                ? 'Org'
+                : 'Org/M'}
             </button>
           ))}
           <span className="mdi-sep" />
@@ -780,12 +803,15 @@ const MdiMapWindowBody: React.FC<{
                           txt = ((Math.round(rv) & mask) >>> 0).toString(2).padStart(bits, '0');
                         } else if (dispMode === 'raw') {
                           txt = String(Math.round(rv));
+                        } else if (dispMode === 'org' || mapDef.show_orig) {
+                          txt = payload.ori_phys_matrix[ri][ci].toFixed(prec);
+                        } else if (dispMode === 'org_mod') {
+                          const ov = payload.ori_phys_matrix[ri][ci];
+                          txt = isMod ? `${ov.toFixed(prec)}→${pv.toFixed(prec)}` : pv.toFixed(prec);
                         } else if (dispMode === 'delta' || mapDef.show_diff) {
                           txt = (dv > 0 ? '+' : '') + dv.toFixed(prec);
                         } else if (dispMode === 'percent' || mapDef.show_percent) {
                           txt = (pct > 0 ? '+' : '') + pct.toFixed(1) + '%';
-                        } else if (mapDef.show_orig) {
-                          txt = payload.ori_phys_matrix[ri][ci].toFixed(prec);
                         }
 
                         const norm = (pv - stats.min) / (stats.max - stats.min);
@@ -989,7 +1015,8 @@ const MdiHexdumpWindowBody: React.FC<{
   const hexBodyRef = useRef<HTMLDivElement | null>(null);
   const lastMouseYRef = useRef<number>(0);
   const [cols, setCols] = useState<number>(16);
-  const [hexRadix, setHexRadix] = useState<boolean>(false);
+  const [radix, setRadix] = useState<'dec' | 'hex' | 'bin'>('dec');
+  const [hexViewMode, setHexViewMode] = useState<'mod' | 'delta' | 'percent' | 'org'>('mod');
   const [samples2d, setSamples2d] = useState<number>(384);
   const [selStart, setSelStart] = useState<number | null>(null);
   const [selEnd, setSelEnd] = useState<number | null>(null);
@@ -1305,13 +1332,28 @@ const MdiHexdumpWindowBody: React.FC<{
     }
   };
 
-  const formatCell = (val: number): string => {
-    if (dataType === 'f32') return Number.isFinite(val) ? val.toFixed(2) : '0.00';
-    if (hexRadix) {
-      const u = val < 0 ? (val >>> 0) & ((elemSize === 1 ? 0xff : elemSize === 2 ? 0xffff : 0xffffffff)) : Math.round(val);
+  const formatCell = (val: number, cmpVal: number | null): string => {
+    if (hexViewMode === 'delta' && cmpVal !== null) {
+      const d = val - cmpVal;
+      return (d > 0 ? '+' : '') + (dataType === 'f32' ? d.toFixed(2) : String(Math.round(d)));
+    }
+    if (hexViewMode === 'percent' && cmpVal !== null) {
+      const p = Math.abs(cmpVal) > 1e-9 ? ((val - cmpVal) / Math.abs(cmpVal)) * 100 : 0;
+      return (p > 0 ? '+' : '') + p.toFixed(1) + '%';
+    }
+    const targetVal = hexViewMode === 'org' && cmpVal !== null ? cmpVal : val;
+    if (dataType === 'f32') return Number.isFinite(targetVal) ? targetVal.toFixed(2) : '0.00';
+    if (radix === 'hex') {
+      const mask = elemSize === 1 ? 0xff : elemSize === 2 ? 0xffff : 0xffffffff;
+      const u = ((Math.round(targetVal) & mask) >>> 0);
       return u.toString(16).toUpperCase().padStart(elemSize * 2, '0');
     }
-    return String(Math.round(val)).padStart(elemSize === 1 ? 3 : 5, '0');
+    if (radix === 'bin') {
+      const bits = elemSize === 1 ? 8 : 16;
+      const mask = bits === 8 ? 0xff : 0xffff;
+      return (((Math.round(targetVal) & mask) >>> 0)).toString(2).padStart(bits, '0');
+    }
+    return String(Math.round(targetVal)).padStart(elemSize === 1 ? 3 : 5, '0');
   };
 
   const submitCell = async () => {
@@ -1322,7 +1364,12 @@ const MdiHexdumpWindowBody: React.FC<{
       alert('Окно ORI защищено от изменений.');
       return;
     }
-    const parsed = hexRadix && dataType !== 'f32' ? parseInt(editTxt, 16) : parseFloat(editTxt);
+    const parsed =
+      radix === 'hex' && dataType !== 'f32'
+        ? parseInt(editTxt, 16)
+        : radix === 'bin' && dataType !== 'f32'
+        ? parseInt(editTxt, 2)
+        : parseFloat(editTxt.replace(',', '.'));
     if (Number.isNaN(parsed)) return;
     try {
       await api.writeDirectValues(win.projectId, addr, dataType, byteOrder, [parsed], win.versionId);
@@ -1379,16 +1426,47 @@ const MdiHexdumpWindowBody: React.FC<{
       <div className="mdi-mini-bar">
         <div className="mdi-bar-left">
           <button
-            className={`mdi-tiny-btn ${!hexRadix ? 'active' : ''}`}
-            onClick={() => setHexRadix(false)}
+            className={`mdi-tiny-btn ${radix === 'dec' ? 'active' : ''}`}
+            onClick={() => setRadix('dec')}
+            title="Десятичный формат (255 / Base 10)"
           >
-            255 (DEC)
+            255
           </button>
           <button
-            className={`mdi-tiny-btn ${hexRadix ? 'active' : ''}`}
-            onClick={() => setHexRadix(true)}
+            className={`mdi-tiny-btn ${radix === 'hex' ? 'active' : ''}`}
+            onClick={() => setRadix('hex')}
+            title="Шестнадцатеричный формат (FF / Base 16)"
           >
-            FF (HEX)
+            FF
+          </button>
+          <button
+            className={`mdi-tiny-btn ${radix === 'bin' ? 'active' : ''}`}
+            onClick={() => setRadix('bin')}
+            title="Двоичный формат (111 / Base 2)"
+          >
+            111
+          </button>
+          <span className="mdi-sep" />
+          <button
+            className={`mdi-tiny-btn ${hexViewMode === 'delta' ? 'active' : ''}`}
+            onClick={() => setHexViewMode((m) => (m === 'delta' ? 'mod' : 'delta'))}
+            title="Δ — показать разницу (MOD − ORI)"
+          >
+            Δ
+          </button>
+          <button
+            className={`mdi-tiny-btn ${hexViewMode === 'percent' ? 'active' : ''}`}
+            onClick={() => setHexViewMode((m) => (m === 'percent' ? 'mod' : 'percent'))}
+            title="% — показать изменение в процентах"
+          >
+            %
+          </button>
+          <button
+            className={`mdi-tiny-btn ${hexViewMode === 'org' ? 'active' : ''}`}
+            onClick={() => setHexViewMode((m) => (m === 'org' ? 'mod' : 'org'))}
+            title="Org — временный просмотр оригинальных значений ORI"
+          >
+            Org
           </button>
           {win.subView === 'text' ? (
             <>
@@ -1554,8 +1632,10 @@ const MdiHexdumpWindowBody: React.FC<{
                                 } else if (win.versionId !== 'ori') {
                                   setEditingAddr(addr);
                                   setEditTxt(
-                                    hexRadix && dataType !== 'f32'
+                                    radix === 'hex' && dataType !== 'f32'
                                       ? Math.round(mv).toString(16).toUpperCase()
+                                      : radix === 'bin' && dataType !== 'f32'
+                                      ? (Math.round(mv) >>> 0).toString(2)
                                       : String(mv)
                                   );
                                 }
@@ -1574,7 +1654,7 @@ const MdiHexdumpWindowBody: React.FC<{
                                   }}
                                 />
                               ) : (
-                                formatCell(mv)
+                                formatCell(mv, cv)
                               )}
                             </td>
                           );
@@ -2259,20 +2339,54 @@ export const MdiDesktopWorkspace: React.FC<MdiDesktopWorkspaceProps> = ({
       {/* Classic WinOLS Icon & Window Management Ribbon */}
       <div className="winols-ribbon">
         <div className="toolbar-group">
-          {(['u8', 'u16', 'u32', 'f32'] as DataType[]).map((dt) => (
-            <button
-              key={dt}
-              className={`mdi-tiny-btn ${dataType === dt ? 'active' : ''}`}
-              onClick={() => onChangeDataType(dt)}
-            >
-              {dt === 'u8' ? '8 Bit' : dt === 'u16' ? '16 Bit' : dt === 'u32' ? '32 Bit' : 'Float'}
-            </button>
-          ))}
+          {(
+            [
+              ['8', 'u8', 'i8'],
+              ['16', 'u16', 'i16'],
+              ['32', 'u32', 'i32'],
+              ['Fl', 'f32', 'f32'],
+            ] as const
+          ).map(([lbl, uDt, iDt]) => {
+            const isSigned = dataType === 'i8' || dataType === 'i16' || dataType === 'i32';
+            const isAct = dataType === uDt || dataType === iDt;
+            return (
+              <button
+                key={lbl}
+                className={`mdi-tiny-btn ${isAct ? 'active' : ''}`}
+                onClick={() => onChangeDataType(isSigned ? iDt : uDt)}
+                title={`${lbl}-bit формат данных`}
+              >
+                {lbl === 'Fl' ? 'Float' : `${lbl} Bit`}
+              </button>
+            );
+          })}
           <button
             className="mdi-tiny-btn active"
             onClick={() => onChangeByteOrder(byteOrder === 'lohi' ? 'hilo' : 'lohi')}
+            title="Порядок байт LoHi (Little-Endian) ⇄ HiLo (Big-Endian)"
           >
             {byteOrder === 'lohi' ? 'LoHi' : 'HiLo'}
+          </button>
+          <button
+            className={`mdi-tiny-btn ${
+              dataType === 'i8' || dataType === 'i16' || dataType === 'i32' ? 'active' : ''
+            }`}
+            disabled={dataType === 'f32'}
+            onClick={() => {
+              const toggleMap: Record<DataType, DataType> = {
+                u8: 'i8',
+                i8: 'u8',
+                u16: 'i16',
+                i16: 'u16',
+                u32: 'i32',
+                i32: 'u32',
+                f32: 'f32',
+              };
+              onChangeDataType(toggleMap[dataType]);
+            }}
+            title="+/- — переключить знаковый (Signed) / беззнаковый (Unsigned) режим"
+          >
+            +/−
           </button>
           <span className="mdi-sep" />
 
