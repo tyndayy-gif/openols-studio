@@ -207,7 +207,16 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
       alert('Версия ORI защищена от записи! Переключитесь на Stage 1 в верхней панели.');
       return;
     }
-    const v = overrideVal !== undefined ? overrideVal : parseFloat(mathValue) || 0;
+    const v = overrideVal !== undefined ? overrideVal : parseFloat(mathValue.replace(',', '.')) || 0;
+    let targetCells = selBounds.cells;
+    if (op === 'restore_ori') {
+      const selHasMods = selBounds.cells.some(
+        ([r, c]) => Math.abs(payload.delta_matrix[r]?.[c] ?? 0) > 1e-6
+      );
+      if (!selHasMods && payload.modified_cells > 0) {
+        targetCells = [];
+      }
+    }
     setMathBusy(true);
     try {
       const updated = await api.applyMapMath(
@@ -215,7 +224,7 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
         mapDef.id,
         op,
         v,
-        selBounds.cells,
+        targetCells,
         syncDuplicates
       );
       setPayload(updated);
@@ -235,7 +244,7 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
       return;
     }
     const [er, ec] = editingCell;
-    const parsed = parseFloat(editVal);
+    const parsed = parseFloat(editVal.replace(',', '.'));
     if (!Number.isNaN(parsed)) {
       const clone = payload.phys_matrix.map((row) => [...row]);
       clone[er][ec] = parsed;

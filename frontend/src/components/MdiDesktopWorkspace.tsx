@@ -86,6 +86,7 @@ const MdiMapWindowBody: React.FC<{
   const [dragging, setDragging] = useState<boolean>(false);
   const [editingCell, setEditingCell] = useState<[number, number] | null>(null);
   const [editVal, setEditVal] = useState<string>('');
+  const [mathBusy, setMathBusy] = useState<boolean>(false);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   const mapScrollRef = useRef<HTMLDivElement | null>(null);
   const dragPtrRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -291,18 +292,31 @@ const MdiMapWindowBody: React.FC<{
   };
 
   const runMath = async (op: MathOpType, customVal?: number) => {
-    if (!payload) return;
+    if (!payload || mathBusy) return;
     if (win.versionId === 'ori') {
       alert('Эталонная версия ORI защищена от изменений. Редактируйте рабочую версию.');
       return;
     }
-    const v = customVal !== undefined ? customVal : parseFloat(mathVal) || 0;
+    const v = customVal !== undefined ? customVal : parseFloat(mathVal.replace(',', '.')) || 0;
+    let targetCells = selCells.cells;
+    if (op === 'restore_ori') {
+      const selHasMods = selCells.cells.some(
+        ([r, c]) => Math.abs(payload.delta_matrix[r]?.[c] ?? 0) > 1e-6
+      );
+      if (!selHasMods && payload.modified_cells > 0) {
+        // User clicked ORI without re-selecting modified cells -> restore entire map to ORI
+        targetCells = [];
+      }
+    }
+    setMathBusy(true);
     try {
-      const updated = await api.applyMapMath(win.projectId, mapDef.id, op, v, selCells.cells, syncDups);
+      const updated = await api.applyMapMath(win.projectId, mapDef.id, op, v, targetCells, syncDups);
       setPayload(updated);
       await onMutated();
     } catch (err) {
       alert(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMathBusy(false);
     }
   };
 
@@ -311,7 +325,7 @@ const MdiMapWindowBody: React.FC<{
     const [er, ec] = editingCell;
     setEditingCell(null);
     if (win.versionId === 'ori') return;
-    const parsed = parseFloat(editVal);
+    const parsed = parseFloat(editVal.replace(',', '.'));
     if (Number.isNaN(parsed)) return;
     const nextMat = payload.phys_matrix.map((r) => [...r]);
     nextMat[er][ec] = parsed;
@@ -357,26 +371,35 @@ const MdiMapWindowBody: React.FC<{
             value={mathVal}
             onChange={(e) => setMathVal(e.target.value)}
           />
-          <button className="mdi-tiny-btn" onClick={() => void runMath('add')} title="Прибавить">
+          <button className="mdi-tiny-btn" disabled={mathBusy} onClick={() => void runMath('add')} title="Прибавить">
             +Δ
           </button>
           <button
             className="mdi-tiny-btn"
-            onClick={() => void runMath('add', -(parseFloat(mathVal) || 0))}
+            disabled={mathBusy}
+            onClick={() => void runMath('add', -(parseFloat(mathVal.replace(',', '.')) || 0))}
             title="Вычесть"
           >
             −Δ
           </button>
-          <button className="mdi-tiny-btn accent" onClick={() => void runMath('percent')} title="Процент">
+          <button className="mdi-tiny-btn accent" disabled={mathBusy} onClick={() => void runMath('percent')} title="Процент">
             +%
           </button>
-          <button className="mdi-tiny-btn" onClick={() => void runMath('set')} title="Задать точное значение">
+          <button className="mdi-tiny-btn" disabled={mathBusy} onClick={() => void runMath('set')} title="Задать точное значение">
             =
           </button>
-          <button className="mdi-tiny-btn" onClick={() => void runMath('interpolate_2d')} title="2D Интерполяция">
+          <button className="mdi-tiny-btn" disabled={mathBusy} onClick={() => void runMath('interpolate_2d')} title="2D Интерполяция">
             Int
           </button>
-          <button className="mdi-tiny-btn danger" onClick={() => void runMath('restore_ori')} title="Вернуть сток ORI">
+          <button className="mdi-tiny-btn" disabled={mathBusy} onClick={() => void runMath('smooth', 0.65)} title="Сглаживание пиков 3x3">
+            Сгл
+          </button>
+          <button
+            className="mdi-tiny-btn danger"
+            disabled={mathBusy}
+            onClick={() => void runMath('restore_ori')}
+            title="Вернуть сток ORI (для выделенных изменённых ячеек, или всей карты если выделены неизменённые)"
+          >
             ORI
           </button>
         </div>
