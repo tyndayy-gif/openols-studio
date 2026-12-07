@@ -90,6 +90,18 @@ export const DualCompareWorkspace: React.FC<DualCompareWorkspaceProps> = ({
   const [editingAddr, setEditingAddr] = useState<number | null>(null);
   const [editText, setEditText] = useState<string>('');
   const [busy, setBusy] = useState<boolean>(false);
+  const [hoverReadout, setHoverReadout] = useState<{
+    addr: number;
+    valA: number;
+    valB: number | null;
+    diff: number;
+    pct: number;
+  } | null>(null);
+  const [transferModalOpen, setTransferModalOpen] = useState<boolean>(false);
+  const [transferMode, setTransferMode] = useState<
+    'copy_b_to_a' | 'delta_b_minus_ori' | 'percent_b_vs_ori' | 'restore_ori' | 'structure_only'
+  >('copy_b_to_a');
+  const [alsoTransferMaps, setAlsoTransferMaps] = useState<boolean>(false);
 
   useEffect(() => {
     const [bProjId, bVerId] = targetB.split('::');
@@ -536,15 +548,71 @@ export const DualCompareWorkspace: React.FC<DualCompareWorkspaceProps> = ({
             ))}
           </div>
 
+          <div className="toolbar-group">
+            <span className="tool-lbl">Отличия:</span>
+            <button
+              className="btn-mini"
+              disabled={!filteredZones.length}
+              onClick={() => filteredZones[0] && jumpZone(filteredZones[0])}
+              title="Первое отличие (<<)"
+            >
+              «
+            </button>
+            <button
+              className="btn-mini"
+              disabled={!filteredZones.length}
+              onClick={() => {
+                const prev =
+                  [...filteredZones].reverse().find((z) => z.start < currentOffset) ??
+                  filteredZones[filteredZones.length - 1];
+                if (prev) jumpZone(prev);
+              }}
+              title="Предыдущее отличие (<)"
+            >
+              ‹
+            </button>
+            <button
+              className="btn-mini"
+              disabled={!filteredZones.length}
+              onClick={() => {
+                const next =
+                  filteredZones.find((z) => z.start > currentOffset + elemSize) ?? filteredZones[0];
+                if (next) jumpZone(next);
+              }}
+              title="Следующее отличие (>)"
+            >
+              ›
+            </button>
+            <button
+              className="btn-mini"
+              disabled={!filteredZones.length}
+              onClick={() =>
+                filteredZones[filteredZones.length - 1] &&
+                jumpZone(filteredZones[filteredZones.length - 1])
+              }
+              title="Последнее отличие (>>)"
+            >
+              »
+            </button>
+          </div>
+
           {selectionRange && (
             <div className="toolbar-group">
               <button
                 className="btn-accent-mini"
                 disabled={busy}
-                onClick={() => void executePatch(selectionRange.start, selectionRange.end, 'copy_b_to_a')}
-                title="Скопировать выделенные значения из Окна B в Окно A"
+                onClick={() => setTransferModalOpen(true)}
+                title="Диалог переноса изменений WinOLS (Transfer changes: абсолют / разница / процент / структура карт)"
               >
-                ← Копировать B → A ({selectionRange.count} яч.)
+                ⇄ Перенести ({selectionRange.count} яч.)...
+              </button>
+              <button
+                className="btn-mini"
+                disabled={busy}
+                onClick={() => void executePatch(selectionRange.start, selectionRange.end, 'copy_b_to_a')}
+                title="Быстро скопировать выделенные значения из Окна B в Окно A"
+              >
+                ← B→A
               </button>
               <button
                 className="btn-mini"
@@ -554,7 +622,7 @@ export const DualCompareWorkspace: React.FC<DualCompareWorkspaceProps> = ({
                 }
                 title="Прибавить разницу (B − ORI_B) к текущей прошивке A"
               >
-                +Δ(B−ORI) → A
+                +Δ
               </button>
               <button
                 className="btn-mini"
@@ -562,7 +630,7 @@ export const DualCompareWorkspace: React.FC<DualCompareWorkspaceProps> = ({
                 onClick={() => void executePatch(selectionRange.start, selectionRange.end, 'restore_ori')}
                 title="Откатить выделенный участок в Окне A к эталонному стоку ORI"
               >
-                ↺ Вернуть ORI
+                ↺ ORI
               </button>
               <button
                 className="btn-mini"
@@ -578,6 +646,58 @@ export const DualCompareWorkspace: React.FC<DualCompareWorkspaceProps> = ({
               </button>
             </div>
           )}
+        </div>
+
+        {/* Full-Firmware Visual Difference Overview Strip (WinOLS 2D Diff Bar) */}
+        <div
+          style={{
+            position: 'relative',
+            height: 16,
+            background: '#090e18',
+            border: '1px solid #1e293b',
+            borderRadius: 4,
+            cursor: 'pointer',
+            overflow: 'hidden',
+            marginTop: 4,
+          }}
+          title="Визуальная карта отличий по всей прошивке (красные полосы = зоны отличий A ≠ B, синяя рамка = текущее окно). Клик — перейти."
+          onClick={(ev) => {
+            const rect = ev.currentTarget.getBoundingClientRect();
+            const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width)));
+            const addr = Math.floor((frac * totalSize) / elemSize) * elemSize;
+            onChangeOffset(Math.max(0, Math.min(Math.max(0, totalSize - rowByteStride), addr)));
+          }}
+        >
+          {(summary?.zones ?? []).map((z) => {
+            const leftPct = (z.start / Math.max(1, totalSize)) * 100;
+            const widthPct = Math.max(0.45, ((z.end - z.start) / Math.max(1, totalSize)) * 100);
+            return (
+              <div
+                key={z.index}
+                style={{
+                  position: 'absolute',
+                  left: `${leftPct}%`,
+                  width: `${widthPct}%`,
+                  top: 1,
+                  bottom: 1,
+                  background: z.map_id ? '#f59e0b' : '#ef4444',
+                  opacity: 0.9,
+                }}
+              />
+            );
+          })}
+          <div
+            style={{
+              position: 'absolute',
+              left: `${(currentOffset / Math.max(1, totalSize)) * 100}%`,
+              width: `${Math.max(1.2, (pageBytes / Math.max(1, totalSize)) * 100)}%`,
+              top: 0,
+              bottom: 0,
+              border: '1.5px solid #38bdf8',
+              background: 'rgba(56, 189, 248, 0.16)',
+              pointerEvents: 'none',
+            }}
+          />
         </div>
       </div>
 
@@ -755,6 +875,11 @@ export const DualCompareWorkspace: React.FC<DualCompareWorkspaceProps> = ({
                                   }}
                                   onMouseEnter={() => {
                                     if (isDragging) setSelEndAddr(addr);
+                                    const pct =
+                                      valB !== null && Math.abs(valB) > 1e-9
+                                        ? ((valA - valB) / Math.abs(valB)) * 100
+                                        : 0;
+                                    setHoverReadout({ addr, valA, valB, diff, pct });
                                   }}
                                   onDoubleClick={() => {
                                     setEditingAddr(addr);
@@ -892,6 +1017,125 @@ export const DualCompareWorkspace: React.FC<DualCompareWorkspaceProps> = ({
           </div>
         </div>
       </div>
+      {/* Live WinOLS Cursor Comparison Readout & Transfer Changes Dialog */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: '4px 10px',
+          background: '#0b1220',
+          borderTop: '1px solid #1e293b',
+          fontSize: 11.5,
+          fontFamily: 'var(--font-mono)',
+          color: '#cbd5e1',
+        }}
+      >
+        <span>
+          {hoverReadout ? (
+            <>
+              Курсор: <strong style={{ color: '#38bdf8' }}>0x{hoverReadout.addr.toString(16).toUpperCase().padStart(6, '0')}</strong>
+              {' => '}A: <strong>{formatVal(hoverReadout.valA)}</strong>
+              {hoverReadout.valB !== null && (
+                <>
+                  {' '}(B: <strong>{formatVal(hoverReadout.valB)}</strong>) {' => '}
+                  <span style={{ color: Math.abs(hoverReadout.diff) > 1e-6 ? '#fbbf24' : '#4ade80' }}>
+                    Δ {hoverReadout.diff > 0 ? '+' : ''}
+                    {dataType === 'f32' ? hoverReadout.diff.toFixed(2) : Math.round(hoverReadout.diff)} (
+                    {hoverReadout.pct > 0 ? '+' : ''}
+                    {hoverReadout.pct.toFixed(2)}%)
+                  </span>
+                </>
+              )}
+            </>
+          ) : (
+            'Наведите курсор на ячейку для расчёта Δ и % между Окном A и Окном B'
+          )}
+        </span>
+        <span>
+          {selectionRange
+            ? `Выбор: ${selectionRange.count} яч. (${selectionRange.end - selectionRange.start} B)`
+            : `Зон отличий: ${summary?.zones_count ?? 0} (${summary?.changed_bytes ?? 0} B)`}
+        </span>
+      </div>
+
+      {transferModalOpen && selectionRange && (
+        <div className="modal-backdrop" onClick={() => setTransferModalOpen(false)}>
+          <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header-row">
+              <h3>Перенос изменений (WinOLS Transfer changes)</h3>
+              <button className="btn-secondary" onClick={() => setTransferModalOpen(false)}>
+                ✕
+              </button>
+            </div>
+            <p className="muted-note">
+              Область: <code>0x{selectionRange.start.toString(16).toUpperCase()}</code> –{' '}
+              <code>0x{selectionRange.end.toString(16).toUpperCase()}</code> ({selectionRange.count} яч.)
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, margin: '8px 0 12px' }}>
+              {(
+                [
+                  ['copy_b_to_a', 'Перенести все значения абсолютно (Copy B → A)'],
+                  ['delta_b_minus_ori', 'Перенести изменения как разницу (A + (B − ORI))'],
+                  ['percent_b_vs_ori', 'Перенести изменения в процентах (% B vs ORI)'],
+                  ['restore_ori', 'Откатить выделенный участок к стоку ORI'],
+                  ['structure_only', 'Не переносить значения (только структуру карт из проекта B)'],
+                ] as const
+              ).map(([mId, label]) => (
+                <label key={mId} className="winols-chk">
+                  <input
+                    type="radio"
+                    name="tr-mode"
+                    checked={transferMode === mId}
+                    onChange={() => setTransferMode(mId)}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+              {parsedB.compareProjectId && (
+                <label className="winols-chk" style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid #334155' }}>
+                  <input
+                    type="checkbox"
+                    checked={alsoTransferMaps || transferMode === 'structure_only'}
+                    disabled={transferMode === 'structure_only'}
+                    onChange={(e) => setAlsoTransferMaps(e.target.checked)}
+                  />
+                  <span>Также перенести структуру карт (MapPack) со сдвигом {offsetInput}</span>
+                </label>
+              )}
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn-secondary" onClick={() => setTransferModalOpen(false)}>
+                Отмена
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    if (transferMode !== 'structure_only') {
+                      await executePatch(selectionRange.start, selectionRange.end, transferMode);
+                    }
+                    if ((alsoTransferMaps || transferMode === 'structure_only') && parsedB.compareProjectId) {
+                      await api.transferMappack(activeProject.id, parsedB.compareProjectId, false, -compareOffset);
+                      await onReloadProject();
+                    }
+                    setTransferModalOpen(false);
+                  } catch (err) {
+                    alert(err instanceof Error ? err.message : String(err));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                OK — Выполнить перенос
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -184,6 +184,28 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
     return { rMin, rMax, cMin, cMax, cells };
   }, [selAnchor, selFocus]);
 
+  const selStats = useMemo(() => {
+    if (!payload || selBounds.cells.length === 0) return null;
+    let mn = Infinity;
+    let mx = -Infinity;
+    let sum = 0;
+    for (const [r, c] of selBounds.cells) {
+      const v = payload.phys_matrix[r]?.[c] ?? 0;
+      if (v < mn) mn = v;
+      if (v > mx) mx = v;
+      sum += v;
+    }
+    return {
+      rows: selBounds.rMax - selBounds.rMin + 1,
+      cols: selBounds.cMax - selBounds.cMin + 1,
+      count: selBounds.cells.length,
+      min: mn,
+      max: mx,
+      avg: sum / selBounds.cells.length,
+      sum,
+    };
+  }, [payload, selBounds]);
+
   const stats = useMemo(() => {
     if (!payload) return { min: 0, max: 1, maxAbsDelta: 0 };
     let min = Infinity;
@@ -432,11 +454,19 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
 
       <div className="map-split-grid">
         <div className="map-table-pane">
-          <div className="axis-caption-top">
-            Ось X: <strong>{mapDef.x_axis.name}</strong> ({mapDef.x_axis.unit || 'idx'})
-            {mapDef.x_axis.address !== null && (
-              <span className="axis-addr-tag">
-                @ 0x{mapDef.x_axis.address.toString(16).toUpperCase()}
+          <div className="axis-caption-top" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+            <span>
+              Ось X: <strong>{mapDef.x_axis.name}</strong> ({mapDef.x_axis.unit || 'idx'})
+              {mapDef.x_axis.address !== null && (
+                <span className="axis-addr-tag">
+                  @ 0x{mapDef.x_axis.address.toString(16).toUpperCase()}
+                </span>
+              )}
+            </span>
+            {selStats && (
+              <span className="mono" style={{ fontSize: 11, color: '#94a3b8' }}>
+                Выбор: {selStats.cols}×{selStats.rows} (={selStats.count}) • [{selStats.min.toFixed(prec)}..
+                {selStats.max.toFixed(prec)}] • Ø {selStats.avg.toFixed(prec)} • Σ {selStats.sum.toFixed(prec)}
               </span>
             )}
           </div>

@@ -362,6 +362,11 @@ export const App: React.FC = () => {
           ev.preventDefault();
           setEditingMapDef(currentMap);
         }
+      } else if ((ev.ctrlKey || ev.metaKey) && ev.altKey && !ev.shiftKey && (ev.key.toLowerCase() === 'p' || ev.key.toLowerCase() === 'з')) {
+        if (activeProject) {
+          ev.preventDefault();
+          setProModalOpen(true);
+        }
       } else if (ev.key === 'F8') {
         if (activeProject) {
           ev.preventDefault();
@@ -380,6 +385,18 @@ export const App: React.FC = () => {
     () => maps.find((m) => m.id === selectedMapId) ?? null,
     [maps, selectedMapId]
   );
+
+  const modifiedMapIds = useMemo(() => {
+    const out = new Set<string>();
+    if (!diffs.length || !maps.length) return out;
+    for (const m of maps) {
+      const mEnd = m.address + m.rows * m.cols * (m.data_type === 'u8' || m.data_type === 'i8' ? 1 : m.data_type === 'u16' || m.data_type === 'i16' ? 2 : 4);
+      if (diffs.some((d) => d.end > m.address && d.start < mEnd)) {
+        out.add(m.id);
+      }
+    }
+    return out;
+  }, [diffs, maps]);
 
   const potentialMaps = useMemo(() => maps.filter((m) => m.source === 'scanner'), [maps]);
   const groupedMaps = useMemo(() => {
@@ -832,44 +849,54 @@ export const App: React.FC = () => {
                 {/* My maps (A2L / Damos / XDF / Manual) */}
                 {Object.entries(groupedMaps).map(([cat, list]) => {
                   const collapsed = !!collapsedCats[cat];
+                  const modInCat = list.filter((m) => modifiedMapIds.has(m.id)).length;
                   return (
                     <div key={cat} className="cat-group">
                       <div
                         className="cat-header"
                         onClick={() => setCollapsedCats((prev) => ({ ...prev, [cat]: !collapsed }))}
                       >
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 5, color: modInCat > 0 ? '#f8fafc' : undefined }}>
                           {collapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
                           📁 {cat}
                         </span>
-                        <span className="map-meta-tag">{list.length}</span>
+                        <span className="map-meta-tag">
+                          {modInCat > 0 ? `Δ${modInCat} / ` : ''}
+                          {list.length}
+                        </span>
                       </div>
                       {!collapsed &&
-                        list.map((m) => (
-                          <div
-                            key={m.id}
-                            className={`map-item ${selectedMapId === m.id ? 'selected' : ''}`}
-                            onClick={() => handleSelectMap(m, true)}
-                            onDoubleClick={() => setEditingMapDef(m)}
-                          >
-                            <span
-                              style={{
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                              }}
-                              title={`${m.name} @ 0x${m.address.toString(16).toUpperCase()}`}
+                        list.map((m) => {
+                          const isModMap = modifiedMapIds.has(m.id);
+                          return (
+                            <div
+                              key={m.id}
+                              className={`map-item ${selectedMapId === m.id ? 'selected' : ''}`}
+                              style={isModMap ? { color: '#fef08a', fontWeight: 600 } : undefined}
+                              title={`Адрес: 0x${m.address.toString(16).toUpperCase()} | Имя: ${m.name}${m.signature_id ? ` | Id: ${m.signature_id}` : ''} | Размер: ${m.cols}×${m.rows}${m.unit ? ` (${m.unit})` : ''}${isModMap ? ' | ИЗМЕНЕНА vs ORI' : ''}`}
+                              onClick={() => handleSelectMap(m, true)}
+                              onDoubleClick={() => setEditingMapDef(m)}
                             >
-                              <code style={{ color: '#6ee7b7', fontSize: 10.5, marginRight: 5 }}>
-                                {m.address.toString(16).toUpperCase().padStart(5, '0')}
-                              </code>
-                              {m.name}
-                            </span>
-                            <span className="map-meta-tag">
-                              {m.cols}×{m.rows}
-                            </span>
-                          </div>
-                        ))}
+                              <span
+                                style={{
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {isModMap && <span style={{ color: '#fbbf24', marginRight: 4 }}>●</span>}
+                                <code style={{ color: isModMap ? '#fde047' : '#6ee7b7', fontSize: 10.5, marginRight: 5 }}>
+                                  {m.address.toString(16).toUpperCase().padStart(5, '0')}
+                                </code>
+                                {m.name}
+                              </span>
+                              <span className="map-meta-tag">
+                                {m.duplicate_addresses.length > 0 ? `∥${m.duplicate_addresses.length + 1} ` : ''}
+                                {m.cols}×{m.rows}
+                              </span>
+                            </div>
+                          );
+                        })}
                     </div>
                   );
                 })}

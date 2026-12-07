@@ -249,6 +249,28 @@ const MdiMapWindowBody: React.FC<{
     return { r0, r1, c0, c1, cells };
   }, [selAnchor, selFocus]);
 
+  const selStats = useMemo(() => {
+    if (!payload || selCells.cells.length === 0) return null;
+    let mn = Infinity;
+    let mx = -Infinity;
+    let sum = 0;
+    for (const [r, c] of selCells.cells) {
+      const v = payload.phys_matrix[r]?.[c] ?? 0;
+      if (v < mn) mn = v;
+      if (v > mx) mx = v;
+      sum += v;
+    }
+    return {
+      rows: selCells.r1 - selCells.r0 + 1,
+      cols: selCells.c1 - selCells.c0 + 1,
+      count: selCells.cells.length,
+      min: mn,
+      max: mx,
+      avg: sum / selCells.cells.length,
+      sum,
+    };
+  }, [payload, selCells]);
+
   const stats = useMemo(() => {
     if (!payload) return { min: 0, max: 1 };
     let min = Infinity;
@@ -630,9 +652,22 @@ const MdiMapWindowBody: React.FC<{
               </button>
             </div>
           )}
-          <div className="winols-map-header-line">
-            {mapDef.name} ({mapDef.x_axis.name}
-            {mapDef.dimensions === 3 ? `, ${mapDef.y_axis.name}` : ''})/{mapDef.unit || '-'}
+          <div className="winols-map-header-line" style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+            <span>
+              {mapDef.name} ({mapDef.x_axis.name}
+              {mapDef.dimensions === 3 ? `, ${mapDef.y_axis.name}` : ''})/{mapDef.unit || '-'}
+              {mapDef.duplicate_addresses.length > 0 && (
+                <span style={{ color: '#38bdf8', marginLeft: 6 }}>
+                  (Parallel ×{mapDef.duplicate_addresses.length + 1})
+                </span>
+              )}
+            </span>
+            {selStats && (
+              <span style={{ color: '#94a3b8', fontSize: 10.5 }}>
+                Выбор: {selStats.cols}×{selStats.rows} (={selStats.count}) • [{selStats.min.toFixed(prec)}..
+                {selStats.max.toFixed(prec)}] • Ø {selStats.avg.toFixed(prec)} • Σ {selStats.sum.toFixed(prec)}
+              </span>
+            )}
           </div>
 
           {isScalar ? (
@@ -1659,6 +1694,39 @@ const MdiHexdumpWindowBody: React.FC<{
                             </td>
                           );
                         })}
+                        {(() => {
+                          // Right-edge row mini-diff bar (WinOLS Text Compare overview bar)
+                          let upCnt = 0;
+                          let dnCnt = 0;
+                          for (let c = 0; c < cols; c++) {
+                            const rOff = rowRel + c * elemSize;
+                            const aV = readValueAt(slice.active, rOff, dataType, byteOrder);
+                            const bV = readValueAt(slice.compare, rOff, dataType, byteOrder);
+                            if (aV !== null && bV !== null && Math.abs(aV - bV) > 1e-6) {
+                              if (aV > bV) upCnt++;
+                              else dnCnt++;
+                            }
+                          }
+                          const modTotal = upCnt + dnCnt;
+                          const pctW = Math.min(100, Math.round((modTotal / Math.max(1, cols)) * 100));
+                          const barColor = upCnt >= dnCnt ? '#ef4444' : '#38bdf8';
+                          return (
+                            <td
+                              style={{ padding: '1px 3px', width: 34, background: '#05080d' }}
+                              title={
+                                modTotal > 0
+                                  ? `Отличий в строке: ${modTotal}/${cols} (↑${upCnt} ↓${dnCnt})`
+                                  : 'Строка идентична эталону'
+                              }
+                            >
+                              {modTotal > 0 ? (
+                                <div style={{ height: 8, width: `${Math.max(18, pctW)}%`, background: barColor, borderRadius: 1 }} />
+                              ) : (
+                                <div style={{ height: 2, width: '100%', background: '#14532d', opacity: 0.45 }} />
+                              )}
+                            </td>
+                          );
+                        })()}
                       </tr>
                     );
                   })}
