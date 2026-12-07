@@ -301,20 +301,21 @@ export const HexViewer: React.FC<HexViewerProps> = ({
     setSelEndAddr(target.address + mapBytes - elemSize);
   };
 
+  const [diffCursorIdx, setDiffCursorIdx] = useState<number>(-1);
+
   const jumpDiff = (dir: -1 | 1) => {
     if (diffs.length === 0) return;
-    if (dir === 1) {
-      const next = diffs.find((d) => d.start > currentOffset + rowByteStride) ?? diffs[0];
-      onChangeOffset(Math.max(0, next.start));
-      setSelStartAddr(next.start);
-      setSelEndAddr(Math.max(next.start, next.end - elemSize));
-    } else {
-      const prev =
-        [...diffs].reverse().find((d) => d.start < currentOffset) ?? diffs[diffs.length - 1];
-      onChangeOffset(Math.max(0, prev.start));
-      setSelStartAddr(prev.start);
-      setSelEndAddr(Math.max(prev.start, prev.end - elemSize));
-    }
+    const nextIdx =
+      diffCursorIdx >= 0 && diffCursorIdx < diffs.length
+        ? (diffCursorIdx + dir + diffs.length) % diffs.length
+        : dir === 1
+        ? 0
+        : diffs.length - 1;
+    const target = diffs[nextIdx];
+    setDiffCursorIdx(nextIdx);
+    onChangeOffset(Math.max(0, target.start));
+    setSelStartAddr(target.start);
+    setSelEndAddr(Math.max(target.start, target.end - elemSize));
   };
 
   const handleCreateMap = async (e: React.FormEvent) => {

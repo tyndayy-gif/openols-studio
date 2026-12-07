@@ -308,15 +308,18 @@ export const Oscilloscope2D: React.FC<Oscilloscope2DProps> = ({
     onChangeOffset(clampOffset(Math.max(0, target.address - 64)));
   };
 
+  const [diffCursorIdx, setDiffCursorIdx] = useState<number>(-1);
+
   const jumpDiff = (dir: -1 | 1) => {
     if (diffs.length === 0) return;
-    if (dir === 1) {
-      const next = diffs.find((d) => d.start > currentOffset + 16) ?? diffs[0];
-      onChangeOffset(Math.max(0, next.start - 64));
-    } else {
-      const prev = [...diffs].reverse().find((d) => d.start < currentOffset - 16) ?? diffs[diffs.length - 1];
-      onChangeOffset(Math.max(0, prev.start - 64));
-    }
+    const nextIdx =
+      diffCursorIdx >= 0 && diffCursorIdx < diffs.length
+        ? (diffCursorIdx + dir + diffs.length) % diffs.length
+        : dir === 1
+        ? 0
+        : diffs.length - 1;
+    setDiffCursorIdx(nextIdx);
+    onChangeOffset(clampOffset(Math.max(0, diffs[nextIdx].start - 64)));
   };
 
   return (

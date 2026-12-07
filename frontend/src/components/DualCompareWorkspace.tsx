@@ -98,6 +98,7 @@ export const DualCompareWorkspace: React.FC<DualCompareWorkspaceProps> = ({
     pct: number;
   } | null>(null);
   const [transferModalOpen, setTransferModalOpen] = useState<boolean>(false);
+  const [activeZoneIdx, setActiveZoneIdx] = useState<number>(-1);
   const [transferMode, setTransferMode] = useState<
     'copy_b_to_a' | 'delta_b_minus_ori' | 'percent_b_vs_ori' | 'restore_ori' | 'structure_only'
   >('copy_b_to_a');
@@ -419,7 +420,9 @@ export const DualCompareWorkspace: React.FC<DualCompareWorkspaceProps> = ({
       return addr >= m.address && addr < m.address + sz;
     });
 
-  const jumpZone = (z: DetailedDiffZone) => {
+  const jumpZone = (z: DetailedDiffZone, explicitIdx?: number) => {
+    const idx = explicitIdx !== undefined ? explicitIdx : filteredZones.findIndex((fz) => fz.index === z.index);
+    if (idx >= 0) setActiveZoneIdx(idx);
     const aligned = Math.floor(z.start / elemSize) * elemSize;
     onChangeOffset(Math.max(0, aligned - rowByteStride));
     setSelStartAddr(aligned);
@@ -549,12 +552,14 @@ export const DualCompareWorkspace: React.FC<DualCompareWorkspaceProps> = ({
           </div>
 
           <div className="toolbar-group">
-            <span className="tool-lbl">Отличия:</span>
+            <span className="tool-lbl">
+              Отличия{filteredZones.length > 0 ? ` (${activeZoneIdx >= 0 ? `${Math.min(activeZoneIdx + 1, filteredZones.length)}/` : ''}${filteredZones.length})` : ''}:
+            </span>
             <button
               className="btn-mini"
               disabled={!filteredZones.length}
-              onClick={() => filteredZones[0] && jumpZone(filteredZones[0])}
-              title="Первое отличие (<<)"
+              onClick={() => filteredZones[0] && jumpZone(filteredZones[0], 0)}
+              title="Первое отличие («)"
             >
               «
             </button>
@@ -562,12 +567,12 @@ export const DualCompareWorkspace: React.FC<DualCompareWorkspaceProps> = ({
               className="btn-mini"
               disabled={!filteredZones.length}
               onClick={() => {
-                const prev =
-                  [...filteredZones].reverse().find((z) => z.start < currentOffset) ??
-                  filteredZones[filteredZones.length - 1];
-                if (prev) jumpZone(prev);
+                const len = filteredZones.length;
+                if (!len) return;
+                const nextIdx = activeZoneIdx > 0 ? activeZoneIdx - 1 : len - 1;
+                jumpZone(filteredZones[nextIdx], nextIdx);
               }}
-              title="Предыдущее отличие (<)"
+              title="Предыдущее отличие (‹)"
             >
               ‹
             </button>
@@ -575,22 +580,23 @@ export const DualCompareWorkspace: React.FC<DualCompareWorkspaceProps> = ({
               className="btn-mini"
               disabled={!filteredZones.length}
               onClick={() => {
-                const next =
-                  filteredZones.find((z) => z.start > currentOffset + elemSize) ?? filteredZones[0];
-                if (next) jumpZone(next);
+                const len = filteredZones.length;
+                if (!len) return;
+                const nextIdx = activeZoneIdx >= 0 && activeZoneIdx < len - 1 ? activeZoneIdx + 1 : 0;
+                jumpZone(filteredZones[nextIdx], nextIdx);
               }}
-              title="Следующее отличие (>)"
+              title="Следующее отличие (›)"
             >
               ›
             </button>
             <button
               className="btn-mini"
               disabled={!filteredZones.length}
-              onClick={() =>
-                filteredZones[filteredZones.length - 1] &&
-                jumpZone(filteredZones[filteredZones.length - 1])
-              }
-              title="Последнее отличие (>>)"
+              onClick={() => {
+                const lastIdx = filteredZones.length - 1;
+                if (lastIdx >= 0) jumpZone(filteredZones[lastIdx], lastIdx);
+              }}
+              title="Последнее отличие (»)"
             >
               »
             </button>
