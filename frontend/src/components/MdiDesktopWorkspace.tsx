@@ -90,6 +90,7 @@ const MdiMapWindowBody: React.FC<{
   const [editingCell, setEditingCell] = useState<[number, number] | null>(null);
   const [editVal, setEditVal] = useState<string>('');
   const [mathBusy, setMathBusy] = useState<boolean>(false);
+  const initialValuesRef = useRef<{ key: string; matrix: number[][] } | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   const mapScrollRef = useRef<HTMLDivElement | null>(null);
   const dragPtrRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -229,16 +230,25 @@ const MdiMapWindowBody: React.FC<{
 
   useEffect(() => {
     let cancelled = false;
+    const snapKey = `${win.projectId}::${win.versionId}::${mapDef.id}::${mapDef.rows}x${mapDef.cols}`;
     api
       .getMapData(win.projectId, mapDef.id, win.versionId)
       .then((res) => {
-        if (!cancelled) setPayload(res);
+        if (!cancelled) {
+          setPayload(res);
+          if (!initialValuesRef.current || initialValuesRef.current.key !== snapKey) {
+            initialValuesRef.current = {
+              key: snapKey,
+              matrix: res.phys_matrix.map((row) => [...row]),
+            };
+          }
+        }
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [win.projectId, win.versionId, mapDef.id, refreshTrigger]);
+  }, [win.projectId, win.versionId, mapDef.id, mapDef.rows, mapDef.cols, refreshTrigger]);
 
   const selCells = useMemo(() => {
     const r0 = Math.min(selAnchor[0], selFocus[0]);
@@ -314,6 +324,43 @@ const MdiMapWindowBody: React.FC<{
       x_axis: { ...mapDef.x_axis, length: orig.cols },
       y_axis: { ...mapDef.y_axis, length: orig.rows },
     });
+  };
+
+  const restoreInitialValues = async () => {
+    if (!payload || mathBusy || !initialValuesRef.current) return;
+    if (win.versionId === 'ori') {
+      alert('Эталонная версия ORI защищена от изменений.');
+      return;
+    }
+    const initMat = initialValuesRef.current.matrix;
+    if (initMat.length !== payload.phys_matrix.length || (initMat[0]?.length ?? 0) !== (payload.phys_matrix[0]?.length ?? 0)) {
+      return;
+    }
+    const selChangedSinceOpen = selCells.cells.some(
+      ([r, c]) => Math.abs((payload.phys_matrix[r]?.[c] ?? 0) - (initMat[r]?.[c] ?? 0)) > 1e-6
+    );
+    const nextMat = payload.phys_matrix.map((row) => [...row]);
+    if (selChangedSinceOpen) {
+      for (const [r, c] of selCells.cells) {
+        nextMat[r][c] = initMat[r][c];
+      }
+    } else {
+      for (let r = 0; r < nextMat.length; r++) {
+        for (let c = 0; c < nextMat[r].length; c++) {
+          nextMat[r][c] = initMat[r][c];
+        }
+      }
+    }
+    setMathBusy(true);
+    try {
+      const updated = await api.updateMapData(win.projectId, mapDef.id, nextMat, syncDups);
+      setPayload(updated);
+      await onMutated();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMathBusy(false);
+    }
   };
 
   const runMath = async (op: MathOpType, customVal?: number) => {
@@ -441,6 +488,14 @@ const MdiMapWindowBody: React.FC<{
           </button>
           <button className="mdi-tiny-btn" disabled={mathBusy} onClick={() => void runMath('smooth', 0.65)} title="Сглаживание пиков 3x3">
             Сгл
+          </button>
+          <button
+            className="mdi-tiny-btn"
+            disabled={mathBusy}
+            onClick={() => void restoreInitialValues()}
+            title="Вернуть изначальные значения карты до ваших правок (не сбрасывая Stage 1 в заводской ORI)"
+          >
+            ↶ До правок
           </button>
           <button
             className="mdi-tiny-btn danger"

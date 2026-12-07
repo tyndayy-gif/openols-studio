@@ -62,6 +62,7 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
   const [editingCell, setEditingCell] = useState<[number, number] | null>(null);
   const [editVal, setEditVal] = useState<string>('');
   const [mathBusy, setMathBusy] = useState<boolean>(false);
+  const initialValuesRef = useRef<{ key: string; matrix: number[][] } | null>(null);
   const matrixScrollRef = useRef<HTMLDivElement | null>(null);
   const dragPtrRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
@@ -153,11 +154,18 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
 
   useEffect(() => {
     let cancelled = false;
+    const snapKey = `${projectId}::${activeVersionId}::${mapDef.id}::${mapDef.rows}x${mapDef.cols}`;
     api
       .getMapData(projectId, mapDef.id)
       .then((res) => {
         if (!cancelled) {
           setPayload(res);
+          if (!initialValuesRef.current || initialValuesRef.current.key !== snapKey) {
+            initialValuesRef.current = {
+              key: snapKey,
+              matrix: res.phys_matrix.map((row) => [...row]),
+            };
+          }
           const maxR = Math.max(0, res.map_def.rows - 1);
           const maxC = Math.max(0, res.map_def.cols - 1);
           setSelAnchor(([r, c]) => [Math.min(r, maxR), Math.min(c, maxC)]);
@@ -168,7 +176,7 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [projectId, mapDef.id, activeVersionId, refreshTrigger]);
+  }, [projectId, mapDef.id, mapDef.rows, mapDef.cols, activeVersionId, refreshTrigger]);
 
   const selBounds = useMemo(() => {
     const rMin = Math.min(selAnchor[0], selFocus[0]);
@@ -222,6 +230,43 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
     }
     return { min, max: Math.max(min + 1e-6, max), maxAbsDelta };
   }, [payload]);
+
+  const restoreInitialValues = async () => {
+    if (!payload || mathBusy || !initialValuesRef.current) return;
+    if (activeVersionId === 'ori') {
+      alert('Версия ORI защищена от записи! Переключитесь на Stage 1 в верхней панели.');
+      return;
+    }
+    const initMat = initialValuesRef.current.matrix;
+    if (initMat.length !== payload.phys_matrix.length || (initMat[0]?.length ?? 0) !== (payload.phys_matrix[0]?.length ?? 0)) {
+      return;
+    }
+    const selChangedSinceOpen = selBounds.cells.some(
+      ([r, c]) => Math.abs((payload.phys_matrix[r]?.[c] ?? 0) - (initMat[r]?.[c] ?? 0)) > 1e-6
+    );
+    const nextMat = payload.phys_matrix.map((row) => [...row]);
+    if (selChangedSinceOpen) {
+      for (const [r, c] of selBounds.cells) {
+        nextMat[r][c] = initMat[r][c];
+      }
+    } else {
+      for (let r = 0; r < nextMat.length; r++) {
+        for (let c = 0; c < nextMat[r].length; c++) {
+          nextMat[r][c] = initMat[r][c];
+        }
+      }
+    }
+    setMathBusy(true);
+    try {
+      const updated = await api.updateMapData(projectId, mapDef.id, nextMat, syncDuplicates);
+      setPayload(updated);
+      onMutated();
+    } catch (err) {
+      alert((err as Error).message);
+    } finally {
+      setMathBusy(false);
+    }
+  };
 
   const runMath = async (op: MathOpType, overrideVal?: number) => {
     if (!payload || mathBusy) return;
@@ -440,6 +485,14 @@ export const MapEditorWorkspace: React.FC<MapEditorWorkspaceProps> = ({
             title="Сглаживание пиков 3x3 для выделенных ячеек"
           >
             Сгладить
+          </button>
+          <button
+            className="btn-math"
+            disabled={mathBusy}
+            onClick={() => void restoreInitialValues()}
+            title="Вернуть изначальные значения карты до ваших правок (не сбрасывая Stage 1 в заводской ORI)"
+          >
+            ↶ До правок
           </button>
           <button
             className="btn-math danger"
