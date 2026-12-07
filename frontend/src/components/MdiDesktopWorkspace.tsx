@@ -22,6 +22,7 @@ export interface MdiWindowState {
   projectId: string;
   versionId: string;
   mapId?: string;
+  mapDefSnapshot?: MapDefinition;
   x: number;
   y: number;
   width: number;
@@ -1857,6 +1858,7 @@ export const MdiDesktopWorkspace: React.FC<MdiDesktopWorkspaceProps> = ({
   const desktopRef = useRef<HTMLDivElement | null>(null);
   const secondFwFileRef = useRef<HTMLInputElement | null>(null);
   const nextZRef = useRef<number>(20);
+  const initializedRef = useRef<boolean>(false);
 
   const [windows, setWindows] = useState<MdiWindowState[]>([]);
   const [activeWinId, setActiveWinId] = useState<string | null>(null);
@@ -1879,8 +1881,15 @@ export const MdiDesktopWorkspace: React.FC<MdiDesktopWorkspaceProps> = ({
     origH: number;
   } | null>(null);
 
-  // Initialize authentic multi-window layout whenever active project changes
+  // Initialize default multi-window layout ONCE so switching projects/versions keeps all open map windows alive!
   useEffect(() => {
+    if (initializedRef.current) {
+      // Drop windows whose project was deleted, but keep all open maps/hexdumps from other firmwares!
+      const validIds = new Set(allProjects.map((p) => p.id));
+      setWindows((prev) => prev.filter((w) => validIds.has(w.projectId)));
+      return;
+    }
+    initializedRef.current = true;
     const first3dMap =
       maps.find((m) => m.id === selectedMapId) ||
       maps.find((m) => m.dimensions === 3) ||
@@ -1920,12 +1929,13 @@ export const MdiDesktopWorkspace: React.FC<MdiDesktopWorkspaceProps> = ({
     if (first3dMap) {
       setPreviewMapId(first3dMap.id);
       initialWins.push({
-        id: `map_${first3dMap.id}`,
+        id: `map_${activeProject.id}_${activeProject.active_version_id}_${first3dMap.id}`,
         kind: 'map',
-        title: `${first3dMap.name} * (${first3dMap.cols}×${first3dMap.rows})`,
+        title: `[${activeProject.name.slice(0, 16)}] ${first3dMap.name} (${first3dMap.cols}×${first3dMap.rows})`,
         projectId: activeProject.id,
         versionId: activeProject.active_version_id,
         mapId: first3dMap.id,
+        mapDefSnapshot: first3dMap,
         x: 6,
         y: 6,
         width: leftW,
@@ -2006,25 +2016,32 @@ export const MdiDesktopWorkspace: React.FC<MdiDesktopWorkspaceProps> = ({
       setPreviewMapId(m.id);
       nextZRef.current += 1;
       const z = nextZRef.current;
-      const winId = `map_${m.id}`;
+      const winId = `map_${activeProject.id}_${activeProject.active_version_id}_${m.id}`;
+      const verLabel =
+        activeProject.versions.find((v) => v.id === activeProject.active_version_id)?.name ||
+        activeProject.active_version_id;
+      const shortProj = activeProject.name.slice(0, 16);
       setWindows((prev) => {
         const existing = prev.find((w) => w.id === winId);
         if (existing) {
-          return prev.map((w) => (w.id === winId ? { ...w, zIndex: z, minimized: false } : w));
+          return prev.map((w) =>
+            w.id === winId ? { ...w, zIndex: z, minimized: false, mapDefSnapshot: m } : w
+          );
         }
-        const offsetCascade = (prev.length % 6) * 26;
+        const offsetCascade = (prev.length % 8) * 24;
         return [
           ...prev,
           {
             id: winId,
             kind: 'map',
-            title: `${m.name} * (${m.cols}×${m.rows})`,
+            title: `[${shortProj} • ${verLabel.slice(0, 12)}] ${m.name} (${m.cols}×${m.rows})`,
             projectId: activeProject.id,
             versionId: activeProject.active_version_id,
             mapId: m.id,
-            x: 36 + offsetCascade,
-            y: 24 + offsetCascade,
-            width: 680,
+            mapDefSnapshot: m,
+            x: 24 + offsetCascade,
+            y: 16 + offsetCascade,
+            width: 660,
             height: m.rows === 1 ? 250 : 350,
             zIndex: z,
             minimized: false,
@@ -2036,7 +2053,7 @@ export const MdiDesktopWorkspace: React.FC<MdiDesktopWorkspaceProps> = ({
       });
       setActiveWinId(winId);
     },
-    [activeProject.id, activeProject.active_version_id]
+    [activeProject.id, activeProject.name, activeProject.active_version_id, activeProject.versions]
   );
 
   const openHexWindow = useCallback(
@@ -2521,6 +2538,13 @@ export const MdiDesktopWorkspace: React.FC<MdiDesktopWorkspaceProps> = ({
           <button className="mdi-tiny-btn" onClick={() => arrangeWindows('cascade')} title="Окна каскадом">
             ❐ Каскад
           </button>
+          <button
+            className="mdi-tiny-btn danger"
+            onClick={() => setWindows([])}
+            title="Закрыть все открытые окна на рабочем столе"
+          >
+            ✕ Все ({windows.length})
+          </button>
 
           <button
             className="mdi-tiny-btn"
@@ -2613,7 +2637,13 @@ export const MdiDesktopWorkspace: React.FC<MdiDesktopWorkspaceProps> = ({
             ? { left: 0, top: 0, width: '100%', height: 'calc(100% - 30px)', zIndex: win.zIndex + 100 }
             : { left: win.x, top: win.y, width: win.width, height: win.height, zIndex: win.zIndex };
 
-          const mapObj = win.mapId ? maps.find((m) => m.id === win.mapId) ?? null : null;
+          const mapObj = win.mapId
+            ? (win.projectId === activeProject.id
+                ? maps.find((m) => m.id === win.mapId)
+                : null) ??
+              win.mapDefSnapshot ??
+              null
+            : null;
           const projObj = allProjects.find((p) => p.id === win.projectId) || activeProject;
           const partnerHex =
             hexWindows.find((h) => h.id !== win.id) ||
@@ -2709,8 +2739,21 @@ export const MdiDesktopWorkspace: React.FC<MdiDesktopWorkspaceProps> = ({
                     clipboardAddress={clipboardAddr}
                     onEditProperties={onEditMapProperties}
                     onQuickUpdateDef={async (upd) => {
-                      await api.updateMapDef(win.projectId, upd.id, upd);
-                      await onReloadProject();
+                      const saved = await api.updateMapDef(win.projectId, upd.id, upd);
+                      setWindows((prev) =>
+                        prev.map((w) =>
+                          w.id === win.id
+                            ? {
+                                ...w,
+                                mapDefSnapshot: saved,
+                                title: w.title.replace(/\(\d+×\d+\)$/, `(${saved.cols}×${saved.rows})`),
+                              }
+                            : w
+                        )
+                      );
+                      if (win.projectId === activeProject.id) {
+                        await onReloadProject();
+                      }
                     }}
                     onJumpHex={(addr) => {
                       onChangeCursor(addr);
