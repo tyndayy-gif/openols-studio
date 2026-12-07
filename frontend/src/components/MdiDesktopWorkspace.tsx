@@ -63,6 +63,7 @@ const MdiMapWindowBody: React.FC<{
   phosphorTheme: boolean;
   clipboardAddress: number | null;
   onEditProperties: (m: MapDefinition) => void;
+  onOpenVersionCopy?: (m: MapDefinition, versionId: string) => void;
   onQuickUpdateDef: (updated: MapDefinition) => Promise<void>;
   onJumpHex: (addr: number) => void;
   onMutated: () => Promise<void> | void;
@@ -73,6 +74,7 @@ const MdiMapWindowBody: React.FC<{
   phosphorTheme,
   clipboardAddress,
   onEditProperties,
+  onOpenVersionCopy,
   onQuickUpdateDef,
   onJumpHex,
   onMutated,
@@ -558,6 +560,15 @@ const MdiMapWindowBody: React.FC<{
           <button className="mdi-tiny-btn" onClick={() => onJumpHex(mapDef.address)}>
             Hex
           </button>
+          {onOpenVersionCopy && win.versionId !== 'ori' && (
+            <button
+              className="mdi-tiny-btn active"
+              onClick={() => onOpenVersionCopy(mapDef, 'ori')}
+              title="Открыть эту же карту из оригинала (ORI) в отдельном окне рядом для сравнения"
+            >
+              ◫ +ORI
+            </button>
+          )}
           <button
             className="mdi-tiny-btn"
             onClick={() => onEditProperties(mapDef)}
@@ -2012,15 +2023,17 @@ export const MdiDesktopWorkspace: React.FC<MdiDesktopWorkspaceProps> = ({
   }, []);
 
   const openMapWindow = useCallback(
-    (m: MapDefinition) => {
+    (m: MapDefinition, overrideProjId?: string, overrideVerId?: string) => {
       setPreviewMapId(m.id);
       nextZRef.current += 1;
       const z = nextZRef.current;
-      const winId = `map_${activeProject.id}_${activeProject.active_version_id}_${m.id}`;
+      const targetProjId = overrideProjId || activeProject.id;
+      const targetProj = allProjects.find((p) => p.id === targetProjId) || activeProject;
+      const targetVerId = overrideVerId || targetProj.active_version_id;
+      const winId = `map_${targetProjId}_${targetVerId}_${m.id}`;
       const verLabel =
-        activeProject.versions.find((v) => v.id === activeProject.active_version_id)?.name ||
-        activeProject.active_version_id;
-      const shortProj = activeProject.name.slice(0, 16);
+        targetProj.versions.find((v) => v.id === targetVerId)?.name || targetVerId;
+      const shortProj = targetProj.name.slice(0, 16);
       setWindows((prev) => {
         const existing = prev.find((w) => w.id === winId);
         if (existing) {
@@ -2028,15 +2041,15 @@ export const MdiDesktopWorkspace: React.FC<MdiDesktopWorkspaceProps> = ({
             w.id === winId ? { ...w, zIndex: z, minimized: false, mapDefSnapshot: m } : w
           );
         }
-        const offsetCascade = (prev.length % 8) * 24;
+        const offsetCascade = (prev.length % 8) * 28;
         return [
           ...prev,
           {
             id: winId,
             kind: 'map',
-            title: `[${shortProj} • ${verLabel.slice(0, 12)}] ${m.name} (${m.cols}×${m.rows})`,
-            projectId: activeProject.id,
-            versionId: activeProject.active_version_id,
+            title: `[${shortProj} • ${verLabel.slice(0, 14)}] ${m.name} (${m.cols}×${m.rows})`,
+            projectId: targetProjId,
+            versionId: targetVerId,
             mapId: m.id,
             mapDefSnapshot: m,
             x: 24 + offsetCascade,
@@ -2053,7 +2066,7 @@ export const MdiDesktopWorkspace: React.FC<MdiDesktopWorkspaceProps> = ({
       });
       setActiveWinId(winId);
     },
-    [activeProject.id, activeProject.name, activeProject.active_version_id, activeProject.versions]
+    [activeProject, allProjects]
   );
 
   const openHexWindow = useCallback(
@@ -2738,6 +2751,7 @@ export const MdiDesktopWorkspace: React.FC<MdiDesktopWorkspaceProps> = ({
                     phosphorTheme={phosphorTheme}
                     clipboardAddress={clipboardAddr}
                     onEditProperties={onEditMapProperties}
+                    onOpenVersionCopy={(m, verId) => openMapWindow(m, win.projectId, verId)}
                     onQuickUpdateDef={async (upd) => {
                       const saved = await api.updateMapDef(win.projectId, upd.id, upd);
                       setWindows((prev) =>
@@ -2795,7 +2809,7 @@ export const MdiDesktopWorkspace: React.FC<MdiDesktopWorkspaceProps> = ({
                     dataType={dataType}
                     byteOrder={byteOrder}
                     maps={maps}
-                    onOpenMapWindow={openMapWindow}
+                    onOpenMapWindow={(m) => openMapWindow(m, win.projectId, win.versionId)}
                     onPreviewMap={(m) => setPreviewMapId(m.id)}
                     onCopyAddressToClipboard={(addr) => setClipboardAddr(addr)}
                     onCopyRangeToPartner={handleCopyBetweenWindows}
